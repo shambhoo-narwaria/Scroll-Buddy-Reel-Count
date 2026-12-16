@@ -1,0 +1,297 @@
+package com.scrollbuddy.app.utils;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import java.time.LocalTime;
+
+public class PrefsHelper {
+
+    private static final String PREFS_NAME = "SCROLLBUDDY_prefs";
+    private static final String KEY_DAILY_LIMIT = "daily_limit";
+    private static final String KEY_IG_LIMIT = "instagram_limit";
+    private static final String KEY_YT_LIMIT = "youtube_limit";
+    private static final String KEY_FLOATING_OVERLAY_ENABLED = "floating_overlay_enabled";
+    private static final String KEY_PILL_ONLY_SHORT_FORM = "pill_only_short_form";
+    private static final String KEY_DEBUG_MODE_ENABLED = "debug_mode_enabled";
+    private static final String KEY_LAST_NOTIFIED_DATE = "last_notified_date";
+    private static final String KEY_OVERLAY_X = "overlay_x";
+    private static final String KEY_OVERLAY_Y = "overlay_y";
+    private static final String KEY_LIMIT_SHIELD_ENABLED = "limit_shield_enabled";
+    private static final String KEY_LIMIT_SHIELD_SNOOZE_UNTIL = "limit_shield_snooze_until";
+    private static final String KEY_SHIELD_MESSAGE_INDEX = "shield_message_index";
+
+    // New 5-pillar preferences
+    private static final String KEY_BOT_STYLE = "bot_style";
+    private static final String KEY_HAPTICS_ENABLED = "haptics_enabled";
+    private static final String KEY_STRICT_MODE_ENABLED = "strict_mode_enabled";
+    private static final String KEY_FOCUS_MODE_MANUAL = "focus_mode_manual";
+    private static final String KEY_BEDTIME_ENABLED = "bedtime_enabled";
+    private static final String KEY_BEDTIME_START_HOUR = "bedtime_start_hour";
+    private static final String KEY_BEDTIME_END_HOUR = "bedtime_end_hour";
+    private static final String KEY_CUSTOM_ALTERNATIVE = "custom_alternative";
+    private static final String KEY_HOURLY_PREFIX = "hourly_scrolls_";
+    private static final String KEY_WATCH_SECONDS_PREFIX = "watch_seconds_";
+    private static final String KEY_DAILY_TIME_LIMIT_MINUTES = "daily_time_limit_minutes";
+    private static final String KEY_RESET_VERSION = "reset_version";
+
+    public static final int DEFAULT_DAILY_LIMIT = 50;
+
+    public static final int BOT_STYLE_PEARL = 0;
+    public static final int BOT_STYLE_CAT = 1;
+    public static final int BOT_STYLE_CYBER = 2;
+    public static final int BOT_STYLE_CLOUD = 3;
+
+    private final SharedPreferences prefs;
+
+    public PrefsHelper(Context context) {
+        this.prefs = context.getApplicationContext()
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    public int getDailyLimit() {
+        return prefs.getInt(KEY_DAILY_LIMIT, DEFAULT_DAILY_LIMIT);
+    }
+
+    public void setDailyLimit(int limit) {
+        prefs.edit().putInt(KEY_DAILY_LIMIT, Math.max(1, limit)).apply();
+    }
+
+    public int getInstagramLimit() {
+        return prefs.getInt(KEY_IG_LIMIT, 0); // 0 = use combined limit
+    }
+
+    public void setInstagramLimit(int limit) {
+        prefs.edit().putInt(KEY_IG_LIMIT, Math.max(0, limit)).apply();
+    }
+
+    public int getYoutubeLimit() {
+        return prefs.getInt(KEY_YT_LIMIT, 0); // 0 = use combined limit
+    }
+
+    public void setYoutubeLimit(int limit) {
+        prefs.edit().putInt(KEY_YT_LIMIT, Math.max(0, limit)).apply();
+    }
+
+    public boolean isFloatingOverlayEnabled() {
+        return prefs.getBoolean(KEY_FLOATING_OVERLAY_ENABLED, false);
+    }
+
+    public void setFloatingOverlayEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_FLOATING_OVERLAY_ENABLED, enabled).apply();
+    }
+
+    public boolean isPillOnlyInShortForm() {
+        return prefs.getBoolean(KEY_PILL_ONLY_SHORT_FORM, false);
+    }
+
+    public void setPillOnlyInShortForm(boolean onlyShortForm) {
+        prefs.edit().putBoolean(KEY_PILL_ONLY_SHORT_FORM, onlyShortForm).apply();
+    }
+
+    public boolean isDebugModeEnabled() {
+        return prefs.getBoolean(KEY_DEBUG_MODE_ENABLED, false);
+    }
+
+    public void setDebugModeEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_DEBUG_MODE_ENABLED, enabled).apply();
+    }
+
+    public String getLastNotifiedDate() {
+        return prefs.getString(KEY_LAST_NOTIFIED_DATE, "");
+    }
+
+    public void setLastNotifiedDate(String date) {
+        prefs.edit().putString(KEY_LAST_NOTIFIED_DATE, date).apply();
+    }
+
+    public int getOverlayX(int defaultX) {
+        return prefs.getInt(KEY_OVERLAY_X, defaultX);
+    }
+
+    public int getOverlayY(int defaultY) {
+        return prefs.getInt(KEY_OVERLAY_Y, defaultY);
+    }
+
+    public void saveOverlayPosition(int x, int y) {
+        prefs.edit()
+                .putInt(KEY_OVERLAY_X, x)
+                .putInt(KEY_OVERLAY_Y, y)
+                .apply();
+    }
+
+    public boolean isLimitShieldEnabled() {
+        return prefs.getBoolean(KEY_LIMIT_SHIELD_ENABLED, true);
+    }
+
+    public void setLimitShieldEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_LIMIT_SHIELD_ENABLED, enabled).apply();
+    }
+
+    public long getLimitShieldSnoozeUntil() {
+        return prefs.getLong(KEY_LIMIT_SHIELD_SNOOZE_UNTIL, 0L);
+    }
+
+    public void setLimitShieldSnoozeUntil(long epochMs) {
+        prefs.edit().putLong(KEY_LIMIT_SHIELD_SNOOZE_UNTIL, epochMs).apply();
+    }
+
+    public int nextShieldMessageIndex(int totalMessages) {
+        int current = prefs.getInt(KEY_SHIELD_MESSAGE_INDEX, 0);
+        int next = (current + 1) % Math.max(1, totalMessages);
+        prefs.edit().putInt(KEY_SHIELD_MESSAGE_INDEX, next).apply();
+        return current % Math.max(1, totalMessages);
+    }
+
+    public int getBotStyle() {
+        return prefs.getInt(KEY_BOT_STYLE, BOT_STYLE_PEARL);
+    }
+
+    public void setBotStyle(int style) {
+        prefs.edit().putInt(KEY_BOT_STYLE, style).apply();
+    }
+
+    public boolean isHapticsEnabled() {
+        return prefs.getBoolean(KEY_HAPTICS_ENABLED, true);
+    }
+
+    public void setHapticsEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, enabled).apply();
+    }
+
+    public boolean isStrictModeEnabled() {
+        return prefs.getBoolean(KEY_STRICT_MODE_ENABLED, false);
+    }
+
+    public void setStrictModeEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_STRICT_MODE_ENABLED, enabled).apply();
+    }
+
+    public boolean isManualFocusModeActive() {
+        return prefs.getBoolean(KEY_FOCUS_MODE_MANUAL, false);
+    }
+
+    public void setManualFocusModeActive(boolean active) {
+        prefs.edit().putBoolean(KEY_FOCUS_MODE_MANUAL, active).apply();
+    }
+
+    public boolean isBedtimeScheduleEnabled() {
+        return prefs.getBoolean(KEY_BEDTIME_ENABLED, false);
+    }
+
+    public void setBedtimeScheduleEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_BEDTIME_ENABLED, enabled).apply();
+    }
+
+    public int getBedtimeStartHour() {
+        return prefs.getInt(KEY_BEDTIME_START_HOUR, 23); // 11 PM
+    }
+
+    public int getBedtimeEndHour() {
+        return prefs.getInt(KEY_BEDTIME_END_HOUR, 7); // 7 AM
+    }
+
+    public void setBedtimeHours(int startHour, int endHour) {
+        prefs.edit()
+                .putInt(KEY_BEDTIME_START_HOUR, startHour % 24)
+                .putInt(KEY_BEDTIME_END_HOUR, endHour % 24)
+                .apply();
+    }
+
+    public boolean isFocusOrBedtimeActiveNow() {
+        if (isManualFocusModeActive()) {
+            return true;
+        }
+        if (!isBedtimeScheduleEnabled()) {
+            return false;
+        }
+        int currentHour = LocalTime.now().getHour();
+        return isHourInSchedule(currentHour, getBedtimeStartHour(), getBedtimeEndHour());
+    }
+
+    public String getCustomAlternative() {
+        return prefs.getString(KEY_CUSTOM_ALTERNATIVE, "").trim();
+    }
+
+    public void setCustomAlternative(String text) {
+        prefs.edit().putString(KEY_CUSTOM_ALTERNATIVE, text != null ? text.trim() : "").apply();
+    }
+
+    public void recordHourlyScroll() {
+        int hour = LocalTime.now().getHour();
+        String key = KEY_HOURLY_PREFIX + hour;
+        int current = prefs.getInt(key, 0);
+        prefs.edit().putInt(key, current + 1).apply();
+    }
+
+    public int getPeakScrollHour() {
+        int bestHour = -1;
+        int bestCount = 0;
+        for (int h = 0; h < 24; h++) {
+            int c = prefs.getInt(KEY_HOURLY_PREFIX + h, 0);
+            if (c > bestCount) {
+                bestCount = c;
+                bestHour = h;
+            }
+        }
+        return bestHour;
+    }
+
+    public int getDailyTimeLimitMinutes() {
+        return prefs.getInt(KEY_DAILY_TIME_LIMIT_MINUTES, 0); // 0 = disabled
+    }
+
+    public void setDailyTimeLimitMinutes(int minutes) {
+        prefs.edit().putInt(KEY_DAILY_TIME_LIMIT_MINUTES, Math.max(0, minutes)).apply();
+    }
+
+    public int getWatchSeconds(String date) {
+        return prefs.getInt(KEY_WATCH_SECONDS_PREFIX + date, 0);
+    }
+
+    public void addWatchSeconds(String date, int deltaSeconds) {
+        if (deltaSeconds <= 0) {
+            return;
+        }
+        String key = KEY_WATCH_SECONDS_PREFIX + date;
+        int current = prefs.getInt(key, 0);
+        prefs.edit().putInt(key, current + deltaSeconds).apply();
+    }
+
+    public void resetWatchSeconds(String date) {
+        prefs.edit().putInt(KEY_WATCH_SECONDS_PREFIX + date, 0).apply();
+    }
+
+    public long getResetVersion() {
+        return prefs.getLong(KEY_RESET_VERSION, 0L);
+    }
+
+    public void bumpResetVersion() {
+        long next = getResetVersion() + 1L;
+        prefs.edit().putLong(KEY_RESET_VERSION, next).apply();
+    }
+
+    public static String formatWatchDuration(int totalSeconds) {
+        int safe = Math.max(0, totalSeconds);
+        if (safe < 60) {
+            return safe + "s";
+        }
+        int totalMinutes = safe / 60;
+        if (totalMinutes < 60) {
+            return totalMinutes + "m";
+        }
+        int hours = totalMinutes / 60;
+        int remMinutes = totalMinutes % 60;
+        return remMinutes == 0 ? (hours + "h") : (hours + "h " + remMinutes + "m");
+    }
+
+    public static boolean isHourInSchedule(int currentHour, int startHour, int endHour) {
+        if (startHour == endHour) {
+            return true;
+        }
+        if (startHour < endHour) {
+            return currentHour >= startHour && currentHour < endHour;
+        }
+        return currentHour >= startHour || currentHour < endHour;
+    }
+}

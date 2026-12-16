@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SCROLLBUDDY</string>
+    <string name="dashboard_subtitle">Instagram Reels &amp; YouTube Shorts Counter</string>
+
+    <string name="accessibility_service_label">SCROLLBUDDY Scroll Counter</string>
+    <string name="accessibility_service_description">Detects vertical scrolls inside Instagram Reels and YouTube Shorts to count your daily usage locally on your device. No personal content is read or uploaded.</string>
+
+    <!-- Stats -->
+    <string name="today_stats_title">Today\'s Activity</string>
+    <string name="combined_total_label">Combined Total Today</string>
+    <string name="instagram_reels_label">Instagram Reels</string>
+    <string name="youtube_shorts_label">YouTube Shorts</string>
+    <string name="overlay_count_format">IG: %1$d | YT: %2$d</string>
+
+    <!-- Daily Limit -->
+    <string name="daily_limit_title">Daily Limit</string>
+    <string name="edit_limit_button">Edit</string>
+    <string name="limit_progress_format">%1$d / %2$d scrolls</string>
+    <string name="limit_remaining_format">%1$d left</string>
+    <string name="limit_reached_label">Limit reached</string>
+    <string name="edit_limit_dialog_title">Set Daily Scroll Limit</string>
+    <string name="edit_limit_dialog_hint">Combined Reels + Shorts per day</string>
+    <string name="edit_limit_invalid_error">Enter a number between 1 and 9999</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+
+    <!-- Permissions -->
+    <string name="setup_checklist_title">Setup &amp; Permissions</string>
+    <string name="setup_progress_format">%1$d / 4 Ready</string>
+    <string name="status_enabled">Enabled</string>
+    <string name="status_action_needed">Action Needed</string>
+    <string name="action_enable">Enable</string>
+    <string name="action_open">Manage</string>
+
+    <string name="perm_accessibility_title">Accessibility Service</string>
+    <string name="perm_accessibility_desc">Required to count Reels &amp; Shorts scrolls</string>
+
+    <string name="perm_overlay_title">Display Over Other Apps</string>
+    <string name="perm_overlay_desc">Required for the optional floating counter pill</string>
+
+    <string name="perm_battery_title">Ignore Battery Optimizations</string>
+    <string name="perm_battery_desc">Keeps background counting reliable</string>
+
+    <string name="perm_notifications_title">Notifications</string>
+    <string name="perm_notifications_desc">Alerts you when you hit your daily limit</string>
+
+    <!-- Controls -->
+    <string name="controls_title">Controls &amp; Tools</string>
+    <string name="floating_overlay_title">Floating Counter Pill</string>
+    <string name="floating_overlay_desc">Shows live counts over Instagram &amp; YouTube and auto-hides elsewhere</string>
+    <string name="limit_shield_title">Limit Break Shield</string>
+    <string name="limit_shield_desc">Shows a cute break screen with healthy alternatives when opening Reels/Shorts past your limit</string>
+    <string name="overlay_permission_required_toast">Grant "Display Over Other Apps" permission first to enable overlays.</string>
+    <string name="overlay_enabled_toast">Floating pill active — it will appear over Instagram &amp; YouTube.</string>
+
+    <string name="debug_mode_title">Debug Mode (Logcat IDs)</string>
+    <string name="debug_mode_desc">Logs detected view IDs under tag ScrollBuddyDebug</string>
+
+    <string name="view_history_button">View 7-Day History</string>
+
+    <!-- History -->
+    <string name="history_title">7-Day History</string>
+    <string name="history_summary_title">Last 7 Days Summary</string>
+    <string name="history_reels_format">Reels: %1$d</string>
+    <string name="history_shorts_format">Shorts: %1$d</string>
+    <string name="history_total_label">Total</string>
+    <string name="history_today">Today</string>
+    <string name="history_yesterday">Yesterday</string>
+    <string name="history_empty_title">No scroll history yet</string>
+    <string name="history_empty_desc">Enable the Accessibility Service and scroll Instagram Reels or YouTube Shorts to see your daily stats here.</string>
+
+    <!-- Notifications -->
+    <string name="notification_channel_name">Daily Limit Alerts</string>
+    <string name="notification_channel_desc">Notifies you once per day when your combined Reels &amp; Shorts limit is reached.</string>
+    <string name="notification_limit_title">Daily Scroll Limit Reached</string>
+    <string name="notification_limit_body">You\'ve scrolled through %1$d Reels &amp; Shorts today (limit: %2$d). Consider taking a break!</string>
+</resources>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="md_theme_primary">#4F46E5</color>
+    <color name="md_theme_onPrimary">#FFFFFF</color>
+    <color name="md_theme_primaryContainer">#E0E7FF</color>
+    <color name="md_theme_onPrimaryContainer">#1E1B4B</color>
+
+    <color name="md_theme_secondary">#6366F1</color>
+    <color name="md_theme_onSecondary">#FFFFFF</color>
+    <color name="md_theme_secondaryContainer">#EEF2FF</color>
+    <color name="md_theme_onSecondaryContainer">#312E81</color>
+
+    <color name="md_theme_background">#F8FAFC</color>
+    <color name="md_theme_onBackground">#0F172A</color>
+    <color name="md_theme_surface">#FFFFFF</color>
+    <color name="md_theme_onSurface">#0F172A</color>
+    <color name="md_theme_surfaceVariant">#F1F5F9</color>
+    <color name="md_theme_onSurfaceVariant">#475569</color>
+    <color name="md_theme_outline">#CBD5E1</color>
+    <color name="md_theme_outlineVariant">#E2E8F0</color>
+
+    <color name="status_green">#15803D</color>
+    <color name="status_green_bg">#DCFCE7</color>
+    <color name="status_red">#B91C1C</color>
+    <color name="status_red_bg">#FEE2E2</color>
+
+    <color name="instagram_accent">#E1306C</color>
+    <color name="instagram_bg">#FCE7F3</color>
+    <color name="youtube_accent">#DC2626</color>
+    <color name="youtube_bg">#FEE2E2</color>
+
+    <color name="overlay_pill_bg">#D9111827</color>
+    <color name="overlay_pill_stroke">#4DFFFFFF</color>
+    <color name="overlay_pill_text">#F9FAFB</color>
+</resources>

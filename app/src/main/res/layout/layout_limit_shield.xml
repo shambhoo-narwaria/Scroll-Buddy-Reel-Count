@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/shield_backdrop"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_shield_backdrop"
+    android:clickable="true"
+    android:focusable="true"
+    android:padding="20dp">
+
+    <LinearLayout
+        android:id="@+id/shield_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_limit_shield_card"
+        android:elevation="16dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="22dp"
+        android:paddingTop="24dp"
+        android:paddingBottom="20dp">
+
+        <com.scrollbuddy.app.ui.CuteBotView
+            android:id="@+id/cute_bot_shield"
+            android:layout_width="88dp"
+            android:layout_height="88dp" />
+
+        <TextView
+            android:id="@+id/tv_shield_count_chip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_hero_pill"
+            android:letterSpacing="0.04"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="4dp"
+            android:textColor="#FECDD3"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            tools:text="50 / 50 scrolls today" />
+
+        <TextView
+            android:id="@+id/tv_shield_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center"
+            android:lineSpacingExtra="2dp"
+            android:textColor="#FFFFFF"
+            android:textSize="21sp"
+            android:textStyle="bold"
+            tools:text="Hey friend, your eyes deserve a breather" />
+
+        <TextView
+            android:id="@+id/tv_shield_message"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:lineSpacingExtra="2dp"
+            android:textColor="#CBD5E1"
+            android:textSize="13sp"
+            tools:text="You've already scrolled 50 Reels &amp; Shorts today. The feed will still be here later." />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_alternative_box"
+            android:orientation="vertical"
+            android:padding="13dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.08"
+                android:text="TRY THIS INSTEAD"
+                android:textColor="#A5B4FC"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_shield_alternative"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:lineSpacingExtra="2dp"
+                android:textColor="#F8FAFC"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                tools:text="Drink a full glass of water and stretch your shoulders for 30 seconds." />
+        </LinearLayout>
+
+        <!-- Primary Action: Take a Break -->
+        <TextView
+            android:id="@+id/btn_shield_take_break"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_shield_primary_btn"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="Take a Break"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <!-- Guided 10s Breathing Calm-Down Button -->
+        <TextView
+            android:id="@+id/btn_shield_breathe"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_alternative_box"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="Take a 10s Breath"
+            android:textColor="#E0E7FF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <!-- Secondary Action: Snooze 5 min (locked in Strict Mode until breath completes) -->
+        <TextView
+            android:id="@+id/btn_shield_snooze"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="18dp"
+            android:paddingVertical="6dp"
+            android:text="Snooze 5 min"
+            android:textColor="#94A3B8"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+    </LinearLayout>
+
+</FrameLayout>
