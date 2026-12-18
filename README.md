@@ -90,14 +90,32 @@ app/src/main/java/com/scrollbuddy/app/
 
 ## Building From Source
 
+Requires **JDK 25** (or JDK 17+) and **Android SDK 34** with **Build-Tools 36.0.0**.
+
+### Build & Generate Debug APK
+
 ```powershell
-# Windows (requires JDK 17 + Android SDK 34)
-$env:JAVA_HOME = "C:\Program Files (x86)\Android\openjdk\jdk-17.0.14"
+# Run unit tests and generate Debug APK
 .\gradlew.bat testDebugUnitTest assembleDebug
+
+# Or generate Debug APK only
+.\gradlew.bat assembleDebug
+
+# Clean build and generate Debug APK
+.\gradlew.bat clean assembleDebug
 ```
 
-The debug APK is generated at:
+Generated Debug APK:
 `app/build/outputs/apk/debug/app-debug.apk`
+
+### Generate Release APK
+
+```powershell
+.\gradlew.bat assembleRelease
+```
+
+Generated Release APK (unsigned unless signing config is added):
+`app/build/outputs/apk/release/app-release-unsigned.apk`
 
 ---
 
