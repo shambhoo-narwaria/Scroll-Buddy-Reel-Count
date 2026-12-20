@@ -49,6 +49,11 @@ public class ScrollBuddyWidgetProvider extends AppWidgetProvider {
             int total = ig + yt;
             PrefsHelper prefs = new PrefsHelper(appContext);
             int limit = Math.max(1, prefs.getDailyLimit());
+            int streak = com.scrollbuddy.app.utils.MindfulLogic.streak(
+                    AppDatabase.getInstance(appContext).dailyCountDao().getRecentDaysSync(),
+                    java.time.LocalDate.now(), limit);
+            float ratio = (float) total / limit;
+            String mood = ratio >= 1 ? "Sleepy" : ratio >= .8f ? "Concerned" : ratio >= .5f ? "Curious" : "Calm";
 
             Intent launchIntent = new Intent(appContext, MainActivity.class);
             PendingIntent pendingIntent = PendingIntent.getActivity(
@@ -61,6 +66,7 @@ public class ScrollBuddyWidgetProvider extends AppWidgetProvider {
             for (int widgetId : appWidgetIds) {
                 RemoteViews views = new RemoteViews(appContext.getPackageName(), R.layout.widget_scrollbuddy);
                 views.setTextViewText(R.id.tv_widget_total, String.valueOf(total));
+                views.setTextViewText(R.id.tv_widget_status, mood + " · " + streak + "d");
                 views.setTextViewText(R.id.tv_widget_limit, "/ " + limit + " today");
                 views.setTextViewText(R.id.tv_widget_ig, "IG " + ig);
                 views.setTextViewText(R.id.tv_widget_yt, "YT " + yt);

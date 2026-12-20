@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shapes: pill chips/buttons, soft 20dp tiles, 28dp cards -->
+    <style name="ShapeAppearance.ScrollBuddy.Small" parent="ShapeAppearance.Material3.SmallComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+    <style name="ShapeAppearance.ScrollBuddy.Medium" parent="ShapeAppearance.Material3.MediumComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
+    <style name="ShapeAppearance.ScrollBuddy.Large" parent="ShapeAppearance.Material3.LargeComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">28dp</item>
+    </style>
+
+    <!-- Text styles on the Soft Pop type scale -->
+    <style name="Text.SB" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">@font/nunito</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+    <style name="Text.SB.Hero" parent="Text.SB">
+        <item name="android:textSize">56sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="Text.SB.Title" parent="Text.SB">
+        <item name="android:textSize">22sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="Text.SB.Body" parent="Text.SB">
+        <item name="android:textSize">15sp</item>
+    </style>
+    <style name="Text.SB.Caption" parent="Text.SB">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
+
+    <!-- Soft cards: tonal surface, no hairline stroke -->
+    <style name="Widget.SB.Card" parent="Widget.Material3.CardView.Filled">
+        <item name="shapeAppearance">@style/ShapeAppearance.ScrollBuddy.Large</item>
+        <item name="cardBackgroundColor">?attr/colorSurface</item>
+        <item name="cardElevation">0dp</item>
+        <item name="strokeWidth">0dp</item>
+    </style>
+</resources>

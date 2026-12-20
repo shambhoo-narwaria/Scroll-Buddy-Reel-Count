@@ -38,19 +38,36 @@ public class WeeklyBarChartView extends View {
 
     private final List<DayBar> bars = new ArrayList<>();
     private int dailyLimit = 50;
+    private int selected = -1;
+    private int range = 7;
+    private int maxValue = 50;
+    private String maxLabel = "50", midLabel = "25", limitLabel = "Limit: 50";
+    private float growth = 1f;
+    private android.animation.ValueAnimator growthAnimator;
+    private OnDaySelected listener;
+    public interface OnDaySelected { void onDaySelected(LocalDate date, int instagram, int youtube); }
+    public void setOnDaySelectedListener(OnDaySelected listener) { this.listener = listener; }
+    public void setRange(int days) {
+        range = days == 14 || days == 30 ? days : 7;
+        selected = -1;
+    }
 
     private static final DateTimeFormatter DAY_FMT =
             DateTimeFormatter.ofPattern("EEE", Locale.getDefault());
 
     private static class DayBar {
         final String label;
+        final LocalDate date;
         final int ig;
         final int yt;
+        final String totalLabel;
 
-        DayBar(String label, int ig, int yt) {
+        DayBar(LocalDate date, String label, int ig, int yt) {
+            this.date = date;
             this.label = label;
             this.ig = ig;
             this.yt = yt;
+            this.totalLabel = String.valueOf(ig + yt);
         }
 
         int total() {
@@ -76,20 +93,22 @@ public class WeeklyBarChartView extends View {
     private void init() {
         float density = getResources().getDisplayMetrics().density;
 
-        igPaint.setColor(Color.parseColor("#E1306C"));
-        ytPaint.setColor(Color.parseColor("#EF4444"));
-        trackPaint.setColor(Color.parseColor("#1F94A3B8"));
+        igPaint.setColor(Color.parseColor("#FF6FA5"));
+        ytPaint.setColor(Color.parseColor("#FF5D6C"));
+        trackPaint.setColor(Color.parseColor("#246F4DF5"));
 
-        limitLinePaint.setColor(Color.parseColor("#80818CF8"));
+        limitLinePaint.setColor(Color.parseColor("#996F4DF5"));
         limitLinePaint.setStyle(Paint.Style.STROKE);
         limitLinePaint.setStrokeWidth(1.5f * density);
         limitLinePaint.setPathEffect(new DashPathEffect(new float[]{8f * density, 6f * density}, 0f));
 
-        labelPaint.setColor(Color.parseColor("#94A3B8"));
+        labelPaint.setColor(androidx.core.content.ContextCompat.getColor(getContext(),
+                com.scrollbuddy.app.R.color.md_theme_onSurfaceVariant));
         labelPaint.setTextAlign(Paint.Align.CENTER);
         labelPaint.setTextSize(11f * density);
 
-        valuePaint.setColor(Color.parseColor("#64748B"));
+        valuePaint.setColor(androidx.core.content.ContextCompat.getColor(getContext(),
+                com.scrollbuddy.app.R.color.md_theme_onSurfaceVariant));
         valuePaint.setTextAlign(Paint.Align.CENTER);
         valuePaint.setTextSize(10f * density);
     }
@@ -106,17 +125,56 @@ public class WeeklyBarChartView extends View {
         }
 
         LocalDate today = LocalDate.now();
-        for (int i = 6; i >= 0; i--) {
+        for (int i = range - 1; i >= 0; i--) {
             LocalDate d = today.minusDays(i);
             String iso = d.format(DateTimeFormatter.ISO_LOCAL_DATE);
             DailyCount dc = byDate.get(iso);
             int ig = dc != null ? dc.instagramCount : 0;
             int yt = dc != null ? dc.youtubeCount : 0;
-            String label = (i == 0) ? "Today" : d.format(DAY_FMT);
-            bars.add(new DayBar(label, ig, yt));
+            String label = i == 0 ? "Today" : range == 7 ? d.format(DAY_FMT)
+                    : (i % (range == 30 ? 5 : 2) == 0 ? String.valueOf(d.getDayOfMonth()) : "");
+            bars.add(new DayBar(d, label, ig, yt));
         }
-        invalidate();
+        maxValue = Math.max(5, dailyLimit);
+        for (DayBar bar : bars) maxValue = Math.max(maxValue, bar.total());
+        maxLabel = String.valueOf(maxValue);
+        midLabel = String.valueOf(maxValue / 2);
+        limitLabel = "Limit: " + dailyLimit;
+        if (growthAnimator != null) growthAnimator.cancel();
+        growthAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        growthAnimator.setDuration(400);
+        growthAnimator.addUpdateListener(a -> { growth = (float) a.getAnimatedValue(); invalidate(); });
+        growthAnimator.start();
     }
+
+    @Override protected void onDetachedFromWindow() {
+        if (growthAnimator != null) growthAnimator.cancel();
+        super.onDetachedFromWindow();
+    }
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility != VISIBLE && growthAnimator != null) {
+            growthAnimator.cancel();
+            growth = 1f;
+        }
+    }
+
+    @Override public boolean onTouchEvent(android.view.MotionEvent event) {
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP && !bars.isEmpty()) {
+            float density = getResources().getDisplayMetrics().density;
+            float side = 32 * density;
+            int index = (int) ((event.getX() - side) / Math.max(1, getWidth() - side - 8 * density) * bars.size());
+            selected = Math.max(0, Math.min(bars.size() - 1, index));
+            DayBar day = bars.get(selected);
+            if (listener != null) listener.onDaySelected(day.date, day.ig, day.yt);
+            performClick();
+            invalidate();
+        }
+        return true;
+    }
+
+    @Override public boolean performClick() { super.performClick(); return true; }
 
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
@@ -128,27 +186,29 @@ public class WeeklyBarChartView extends View {
         float density = getResources().getDisplayMetrics().density;
         float padTop = 18f * density;
         float padBottom = 24f * density;
-        float padSide = 8f * density;
+        float padSide = 32f * density;
 
-        float chartW = getWidth() - padSide * 2f;
+        float chartW = getWidth() - padSide - 8f * density;
         float chartH = getHeight() - padTop - padBottom;
         if (chartW <= 0 || chartH <= 0) {
             return;
         }
 
-        int maxVal = dailyLimit;
-        for (DayBar b : bars) {
-            if (b.total() > maxVal) {
-                maxVal = b.total();
-            }
-        }
-        maxVal = Math.max(5, maxVal);
+        int maxVal = maxValue;
 
         float baseLineY = padTop + chartH;
+        canvas.drawText("0", 12 * density, baseLineY, valuePaint);
+        canvas.drawText(midLabel, 12 * density, baseLineY - chartH / 2, valuePaint);
+        canvas.drawText(maxLabel, 12 * density, padTop, valuePaint);
+        for (int i = 1; i <= 3; i++) {
+            float y = baseLineY - chartH * i / 4f;
+            canvas.drawLine(padSide, y, getWidth() - padSide, y, trackPaint);
+        }
 
         // Draw dashed daily limit reference line
         float limitY = baseLineY - (dailyLimit / (float) maxVal) * chartH;
-        canvas.drawLine(padSide, limitY, getWidth() - padSide, limitY, limitLinePaint);
+        canvas.drawLine(padSide, limitY, getWidth() - 8 * density, limitY, limitLinePaint);
+        canvas.drawText(limitLabel, padSide + 28 * density, Math.max(10 * density, limitY - 3 * density), valuePaint);
 
         int count = bars.size();
         float slotW = chartW / count;
@@ -167,8 +227,8 @@ public class WeeklyBarChartView extends View {
 
             int total = b.total();
             if (total > 0) {
-                float totalH = (total / (float) maxVal) * chartH;
-                float ytH = (b.yt / (float) maxVal) * chartH;
+                float totalH = (total / (float) maxVal) * chartH * growth;
+                float ytH = (b.yt / (float) maxVal) * chartH * growth;
                 float igH = totalH - ytH;
 
                 // Bottom segment: Instagram Reels
@@ -184,10 +244,11 @@ public class WeeklyBarChartView extends View {
                     canvas.drawRoundRect(barRect, radius, radius, ytPaint);
                 }
 
-                canvas.drawText(String.valueOf(total), centerX, baseLineY - totalH - 4f * density, valuePaint);
+                if (range == 7 || i == selected)
+                    canvas.drawText(b.totalLabel, centerX, baseLineY - totalH - 4f * density, valuePaint);
             }
 
-            canvas.drawText(b.label, centerX, getHeight() - 6f * density, labelPaint);
+            canvas.drawText(b.label, centerX, getHeight() - 6f * density, i == selected ? valuePaint : labelPaint);
         }
     }
 }

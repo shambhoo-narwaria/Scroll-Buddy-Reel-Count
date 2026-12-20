@@ -11,9 +11,9 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:letterSpacing="0.06"
+        android:letterSpacing="0.08"
         android:text="SCROLLBUDDY"
-        android:textColor="#C7D2FE"
+        android:textColor="#FFF0E6"
         android:textSize="10sp"
         android:textStyle="bold" />
 
@@ -33,6 +33,15 @@
             android:textColor="#FFFFFF"
             android:textSize="30sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tv_widget_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="Calm · 0d"
+            android:textColor="#E0E7FF"
+            android:textSize="11sp" />
 
         <TextView
             android:id="@+id/tv_widget_limit"

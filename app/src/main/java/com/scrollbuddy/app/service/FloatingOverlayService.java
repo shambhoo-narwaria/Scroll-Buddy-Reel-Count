@@ -47,6 +47,8 @@ public class FloatingOverlayService extends Service {
     public static final String ACTION_HIDE_LIMIT_SHIELD = "com.scrollbuddy.app.action.HIDE_LIMIT_SHIELD";
     public static final String ACTION_SHOW_MICRO_BUBBLE = "com.scrollbuddy.app.action.SHOW_MICRO_BUBBLE";
     public static final String ACTION_REFRESH_STYLE = "com.scrollbuddy.app.action.REFRESH_STYLE";
+    private static final String ACTION_SHORT_SESSION = "com.scrollbuddy.app.action.SHORT_SESSION";
+    private static final String EXTRA_SESSION = "session_active";
 
     private static final String EXTRA_TOTAL_COUNT = "extra_total_count";
     private static final String EXTRA_DAILY_LIMIT = "extra_daily_limit";
@@ -108,13 +110,79 @@ public class FloatingOverlayService extends Service {
     private TextView limitChipText;
     private TextView microBubbleText;
     private WindowManager.LayoutParams layoutParams;
+    private ValueAnimator accentAnimator;
+    private int accentColor = 0x663F506C, accentTier = -1;
+    private boolean shortSession;
+
+    // Roaming "Focus-Breaker" CuteBot overlay state
+    private View roamingView;
+    private CuteBotView roamingBotView;
+    private TextView roamingBubbleText;
+    private View roamingActionsView;
+    private WindowManager.LayoutParams roamingParams;
+    private boolean isRoamingAdded = false;
+    private boolean isRoamingActive = false;
+    private int lastRoamRoutine = -1;
+    private long roamCooldownUntil = 0L;
+    private long snoozeStartedAtMs = 0L;
+    private final java.util.Random roamRandom = new java.util.Random();
+    private ValueAnimator roamMoveAnimator;
+    private ValueAnimator roamPuffAnimator;
+    private int roamBaseSizeDp = 72;
+    private int routinesSinceReturn = 0;
+    private boolean isBotOutside = false;
+    private boolean catchHold = false;
+    private final Runnable chainRunnable = this::runChainedRoutine;
+    private ValueAnimator islandGlideAnimator;
+    private final Runnable roamScheduler = this::maybeStartRoamingRoutine;
+    private final Runnable breakTicker = new Runnable() {
+        @Override public void run() {
+            if (limitChipText == null || !isOverlayAdded) return;
+            long now = System.currentTimeMillis();
+            int breakSec = com.scrollbuddy.app.utils.MindfulLogic.secondsRemaining(prefsHelper.getMindfulBreakEnd(), now);
+            if (breakSec > 0) {
+                limitChipText.setText(String.format(Locale.getDefault(), "%d:%02d break", breakSec / 60, breakSec % 60));
+                limitChipText.setTextColor(0xFF86EFAC);
+                mainHandler.postDelayed(this, 1000L);
+                return;
+            }
+            prefsHelper.settleMindfulBreak(now);
+            int snoozeSec = com.scrollbuddy.app.utils.MindfulLogic.secondsRemaining(prefsHelper.getLimitShieldSnoozeUntil(), now);
+            if (snoozeSec > 0) {
+                limitChipText.setText(String.format(Locale.getDefault(), "%d:%02d snooze", snoozeSec / 60, snoozeSec % 60));
+                limitChipText.setTextColor(0xFFFCD34D);
+                mainHandler.postDelayed(this, 1000L);
+                return;
+            }
+            snoozeStartedAtMs = 0L;
+            int total = Math.max(0, lastIgCount) + Math.max(0, lastYtCount);
+            int limit = Math.max(1, prefsHelper.getDailyLimit());
+            limitChipText.setText(total + "/" + limit);
+            float ratio = (float) total / limit;
+            limitChipText.setTextColor(ratio >= 1.0f ? 0xFFFCA5A5 : ratio >= 0.80f ? 0xFFFCD34D : 0xFFCBD5E1);
+        }
+    };
 
     public static volatile boolean isShieldVisible = false;
 
     // Mindful Limit Shield views
     private View shieldView;
     private CuteBotView shieldBotView;
+    private View shieldRing;
     private ValueAnimator breathingAnimator;
+    private final android.content.BroadcastReceiver screenReceiver = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction()) && breathingAnimator != null) {
+                breathingAnimator.cancel();
+            }
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                cancelRoamingImmediately();
+                if (accentAnimator != null) accentAnimator.cancel();
+            } else if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
+                scheduleNextRoamCheck(currentRoamInitialDelayMs());
+            }
+        }
+    };
     private boolean isShieldAdded = false;
 
     private PrefsHelper prefsHelper;
@@ -166,25 +234,39 @@ public class FloatingOverlayService extends Service {
             int total = ig + yt;
             float ratio = (float) total / limit;
             cuteBotView.setBotStyle(prefsHelper.getBotStyle());
+            cuteBotView.setAccessory(prefsHelper.getBotAccessory());
             cuteBotView.setLimitProgress(ratio);
+            updatePillAccent(ratio);
             if (limitChipText != null) {
-                limitChipText.setText(total + "/" + limit);
-                if (ratio >= 1.0f) {
-                    limitChipText.setTextColor(0xFFFCA5A5);
-                } else if (ratio >= 0.80f) {
-                    limitChipText.setTextColor(0xFFFCD34D);
-                } else {
-                    limitChipText.setTextColor(0xFFCBD5E1);
+                long nowMs = System.currentTimeMillis();
+                if (prefsHelper.getMindfulBreakEnd() <= nowMs && prefsHelper.getLimitShieldSnoozeUntil() <= nowMs) {
+                    limitChipText.setText(total + "/" + limit);
+                    if (ratio >= 1.0f) {
+                        limitChipText.setTextColor(0xFFFCA5A5);
+                    } else if (ratio >= 0.80f) {
+                        limitChipText.setTextColor(0xFFFCD34D);
+                    } else {
+                        limitChipText.setTextColor(0xFFCBD5E1);
+                    }
                 }
             }
             if (igIncreased || ytIncreased) {
                 cuteBotView.reactToScroll();
+                if (isOverLimitNow() || isSnoozedNow()) {
+                    scheduleNextRoamCheck(3500L);
+                }
             }
         }
     };
 
     public static void startOverlay(Context context) {
         sendAction(context, ACTION_START);
+    }
+
+    public static void setShortSession(Context context, boolean active) {
+        Intent intent = new Intent(context, FloatingOverlayService.class)
+                .setAction(ACTION_SHORT_SESSION).putExtra(EXTRA_SESSION, active);
+        try { context.startService(intent); } catch (IllegalStateException | SecurityException ignored) {}
     }
 
     public static void stopOverlay(Context context) {
@@ -271,6 +353,9 @@ public class FloatingOverlayService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        android.content.IntentFilter screenFilter = new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
+        screenFilter.addAction(Intent.ACTION_SCREEN_ON);
+        registerReceiver(screenReceiver, screenFilter);
         prefsHelper = new PrefsHelper(this);
         database = AppDatabase.getInstance(this);
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
@@ -288,6 +373,16 @@ public class FloatingOverlayService extends Service {
         ensureTodayDateObserved();
 
         String action = intent != null ? intent.getAction() : ACTION_START;
+        if (ACTION_SHORT_SESSION.equals(action)) {
+            boolean active = intent.getBooleanExtra(EXTRA_SESSION, false);
+            shortSession = active;
+            if (!active) {
+                cancelRoamingImmediately();
+            } else {
+                scheduleNextRoamCheck(currentRoamInitialDelayMs());
+            }
+            return START_STICKY;
+        }
 
         if (ACTION_STOP.equals(action)) {
             isTargetAppActive = false;
@@ -298,11 +393,22 @@ public class FloatingOverlayService extends Service {
             }
             return START_NOT_STICKY;
         } else if (ACTION_REFRESH_STYLE.equals(action)) {
+            if (!isAnyRoamingEnabled()) {
+                cancelRoamingImmediately();
+            } else {
+                scheduleNextRoamCheck(currentRoamInitialDelayMs());
+            }
             if (cuteBotView != null) {
                 cuteBotView.setBotStyle(prefsHelper.getBotStyle());
+                cuteBotView.setAccessory(prefsHelper.getBotAccessory());
             }
             if (shieldBotView != null) {
                 shieldBotView.setBotStyle(prefsHelper.getBotStyle());
+                shieldBotView.setAccessory(prefsHelper.getBotAccessory());
+            }
+            if (roamingBotView != null) {
+                roamingBotView.setBotStyle(prefsHelper.getBotStyle());
+                roamingBotView.setAccessory(prefsHelper.getBotAccessory());
             }
             return START_STICKY;
         } else if (ACTION_SHOW_MICRO_BUBBLE.equals(action)) {
@@ -330,8 +436,7 @@ public class FloatingOverlayService extends Service {
         } else if (ACTION_HIDE_TARGET_APP.equals(action)) {
             isTargetAppActive = false;
             updateOverlayVisibility();
-            dismissLimitShield();
-            if (!prefsHelper.isFloatingOverlayEnabled()) {
+            if (!prefsHelper.isFloatingOverlayEnabled() && !isShieldAdded) {
                 stopSelf();
                 return START_NOT_STICKY;
             }
@@ -360,6 +465,905 @@ public class FloatingOverlayService extends Service {
         mainHandler.postDelayed(hideBubbleRunnable, 2600L);
     }
 
+    // ==================== Roaming "Focus-Breaker" CuteBot Engine ====================
+
+    private boolean isOverLimitNow() {
+        if (prefsHelper == null) return false;
+        int total = Math.max(0, lastIgCount) + Math.max(0, lastYtCount);
+        int dailyLimit = prefsHelper.getDailyLimit();
+        if (dailyLimit > 0 && total >= dailyLimit) return true;
+        int igLimit = prefsHelper.getInstagramLimit();
+        if (igLimit > 0 && lastIgCount >= igLimit) return true;
+        int ytLimit = prefsHelper.getYoutubeLimit();
+        if (ytLimit > 0 && lastYtCount >= ytLimit) return true;
+        int timeLimitMin = prefsHelper.getDailyTimeLimitMinutes();
+        if (timeLimitMin > 0) {
+            int watched = prefsHelper.getWatchSeconds(AppDatabase.getTodayDateString());
+            if (watched >= timeLimitMin * 60) return true;
+        }
+        return false;
+    }
+
+    private boolean isSnoozedNow() {
+        return prefsHelper != null && System.currentTimeMillis() < prefsHelper.getLimitShieldSnoozeUntil();
+    }
+
+    private boolean isAnyRoamingEnabled() {
+        return prefsHelper != null
+                && (prefsHelper.isBotRoamingEnabled() || prefsHelper.isBotRoamingBeforeLimitEnabled());
+    }
+
+    private long currentRoamInitialDelayMs() {
+        return com.scrollbuddy.app.utils.MindfulLogic.roamInitialDelayMs(isOverLimitNow() || isSnoozedNow());
+    }
+
+    private long currentRoamIntervalMs() {
+        return com.scrollbuddy.app.utils.MindfulLogic.randomRoamIntervalMs(
+                isOverLimitNow() || isSnoozedNow(), currentRoamEscalationTier(), roamRandom);
+    }
+
+    private void scheduleNextRoamCheck(long delayMs) {
+        mainHandler.removeCallbacks(roamScheduler);
+        if (!isAnyRoamingEnabled()) return;
+        if (!shortSession || !isTargetAppActive || isShieldAdded || isShieldVisible) return;
+        if (isRoamingActive) return;
+        mainHandler.postDelayed(roamScheduler, Math.max(1000L, delayMs));
+    }
+
+    private void maybeStartRoamingRoutine() {
+        if (prefsHelper == null || windowManager == null || !PermissionHelper.canDrawOverlays(this)) return;
+        if (isRoamingActive) return;
+        android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
+        if (power != null && !power.isInteractive()) return;
+
+        long now = android.os.SystemClock.elapsedRealtime();
+        boolean shouldRoam = com.scrollbuddy.app.utils.MindfulLogic.shouldRoamOnScreen(
+                shortSession && isTargetAppActive,
+                isOverLimitNow(),
+                isSnoozedNow(),
+                isShieldAdded || isShieldVisible,
+                prefsHelper.isBotRoamingEnabled(),
+                prefsHelper.isBotRoamingBeforeLimitEnabled(),
+                now,
+                roamCooldownUntil
+        );
+        if (!shouldRoam) {
+            if (shortSession && isTargetAppActive && !isShieldAdded && isAnyRoamingEnabled()) {
+                long retry = roamCooldownUntil > now ? Math.min(15_000L, roamCooldownUntil - now + 200L) : 10_000L;
+                scheduleNextRoamCheck(retry);
+            }
+            return;
+        }
+
+        routinesSinceReturn = 0;
+        catchHold = false;
+        lastRoamRoutine = com.scrollbuddy.app.utils.MindfulLogic.pickRandomRoamRoutine(lastRoamRoutine, roamRandom);
+        prepareRoamSize();
+        switch (lastRoamRoutine) {
+            case 0:
+                runEscapeBottomWalkRoutine();
+                break;
+            case 1:
+                runEdgePeekRoutine();
+                break;
+            case 2:
+                runCenterHopRoutine();
+                break;
+            case 3:
+                runIslandGlideRoutine();
+                break;
+            case 4:
+                runPuffAlmostBurstRoutine();
+                break;
+            case 5:
+                runSpinZoomiesRoutine();
+                break;
+            case 6:
+                runWaveSignRoutine();
+                break;
+            default:
+                runCornerSneakPeekRoutine();
+                break;
+        }
+    }
+
+    private boolean ensureRoamingOverlayAdded() {
+        if (windowManager == null || !PermissionHelper.canDrawOverlays(this)) return false;
+        if (isRoamingAdded && roamingView != null && roamingParams != null) {
+            if (roamingBotView != null && prefsHelper != null) {
+                roamingBotView.setBotStyle(prefsHelper.getBotStyle());
+                roamingBotView.setAccessory(prefsHelper.getBotAccessory());
+                roamingBotView.setLimitProgress(1.0f);
+            }
+            return true;
+        }
+
+        roamingView = LayoutInflater.from(this).inflate(R.layout.layout_roaming_bot, null);
+        roamingBotView = roamingView.findViewById(R.id.cute_bot_roaming);
+        roamingBubbleText = roamingView.findViewById(R.id.tv_roaming_bubble);
+        roamingActionsView = roamingView.findViewById(R.id.roaming_actions);
+
+        if (prefsHelper != null) {
+            roamingBotView.setBotStyle(prefsHelper.getBotStyle());
+            roamingBotView.setAccessory(prefsHelper.getBotAccessory());
+        }
+        roamingBotView.setLimitProgress(1.0f);
+
+        roamingBotView.setOnClickListener(v -> {
+            if (!isRoamingActive) return;
+            com.scrollbuddy.app.utils.HapticHelper.vibrateCatchTap(this, prefsHelper);
+            roamingBotView.reactToTap();
+            roamingBotView.setWalkingMode(false, 0f);
+            roamingBotView.setPeekMode(false, true);
+            roamingBotView.setPuffTension(0f);
+            roamingBotView.setZoomiesSpin(false);
+            if (roamMoveAnimator != null) roamMoveAnimator.cancel();
+            if (roamPuffAnimator != null) roamPuffAnimator.cancel();
+            mainHandler.removeCallbacks(roamScheduler);
+            mainHandler.removeCallbacks(chainRunnable);
+            catchHold = true;
+            setRoamingBubble("Caught me! Ready for a break?");
+            if (roamingActionsView != null) {
+                roamingActionsView.setVisibility(View.VISIBLE);
+            }
+            // Auto-return to island if user doesn't tap an action within 6s
+            mainHandler.postDelayed(this::forceReturnBotToIsland, 6000L);
+        });
+
+        roamingView.findViewById(R.id.btn_roam_done).setOnClickListener(v -> {
+            cancelRoamingImmediately();
+            Intent homeIntent = new Intent(Intent.ACTION_MAIN);
+            homeIntent.addCategory(Intent.CATEGORY_HOME);
+            homeIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                startActivity(homeIntent);
+            } catch (Exception ignored) {
+            }
+        });
+
+        roamingView.findViewById(R.id.btn_roam_back).setOnClickListener(v -> {
+            roamCooldownUntil = android.os.SystemClock.elapsedRealtime() + 45_000L;
+            forceReturnBotToIsland();
+        });
+
+        roamingParams = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+        );
+        roamingParams.gravity = Gravity.TOP | Gravity.START;
+        roamingParams.x = layoutParams != null ? layoutParams.x : 0;
+        roamingParams.y = layoutParams != null ? layoutParams.y : 120;
+        roamingView.setVisibility(View.GONE);
+
+        try {
+            windowManager.addView(roamingView, roamingParams);
+            isRoamingAdded = true;
+            return true;
+        } catch (Exception ignored) {
+            isRoamingAdded = false;
+            roamingView = null;
+            return false;
+        }
+    }
+
+    private void removeRoamingOverlay() {
+        if (windowManager != null && roamingView != null && isRoamingAdded) {
+            try {
+                windowManager.removeView(roamingView);
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        isRoamingAdded = false;
+        roamingView = null;
+        roamingBotView = null;
+        roamingBubbleText = null;
+        roamingActionsView = null;
+    }
+
+    private int getStatusBarHeightPx() {
+        int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return resId > 0 ? getResources().getDimensionPixelSize(resId) : Math.round(28 * getResources().getDisplayMetrics().density);
+    }
+
+    private int getBottomSafeMarginPx() {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int navH = 0;
+        int resId = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+        if (resId > 0) navH = getResources().getDimensionPixelSize(resId);
+        return navH + Math.round(112 * dm.density);
+    }
+
+    private void setIslandBotEscaped(boolean escaped) {
+        if (cuteBotView == null) return;
+        cuteBotView.animate().cancel();
+        cuteBotView.animate()
+                .scaleX(escaped ? 0.25f : 1f)
+                .scaleY(escaped ? 0.25f : 1f)
+                .alpha(escaped ? 0.22f : 1f)
+                .setDuration(220L)
+                .start();
+    }
+
+    private void setRoamingBubble(String text) {
+        if (roamingBubbleText == null) return;
+        if (text == null || text.isEmpty()) {
+            roamingBubbleText.setVisibility(View.GONE);
+        } else {
+            roamingBubbleText.setText(text);
+            roamingBubbleText.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private int currentRoamEscalationTier() {
+        int total = Math.max(0, lastIgCount) + Math.max(0, lastYtCount);
+        int limit = prefsHelper != null ? Math.max(1, prefsHelper.getDailyLimit()) : 50;
+        int overLimit = Math.max(0, total - limit);
+        long snoozeElapsed = (isSnoozedNow() && snoozeStartedAtMs > 0L)
+                ? Math.max(0L, System.currentTimeMillis() - snoozeStartedAtMs)
+                : 0L;
+        return com.scrollbuddy.app.utils.MindfulLogic.roamEscalationTier(overLimit, snoozeElapsed);
+    }
+
+    private void popOutOfIsland(String initialBubble) {
+        final boolean alreadyOutside = isBotOutside;
+        isBotOutside = true;
+        isRoamingActive = true;
+        setIslandBotEscaped(true);
+        if (roamingActionsView != null) roamingActionsView.setVisibility(View.GONE);
+        setRoamingBubble(initialBubble);
+
+        // Defocus mode uses a much bigger CuteBot; size was rolled by prepareRoamSize().
+        if (roamingBotView != null) {
+            if (alreadyOutside) {
+                float dens = getResources().getDisplayMetrics().density;
+                int currentDp = Math.round(roamingBotView.getLayoutParams().width / dens);
+                animateRoamingBotSizeDp(currentDp, roamBaseSizeDp, 320L,
+                        new android.view.animation.OvershootInterpolator(1.3f), null);
+            } else {
+                setRoamingBotSizeDp(roamBaseSizeDp);
+            }
+        }
+
+        if (alreadyOutside) {
+            com.scrollbuddy.app.utils.HapticHelper.vibrateHopBounce(this, prefsHelper);
+            roamingBotView.resumeAnimations();
+            return;
+        }
+        com.scrollbuddy.app.utils.HapticHelper.vibratePopOut(this, prefsHelper);
+
+        int startX = layoutParams != null ? layoutParams.x : 0;
+        int startY = layoutParams != null ? layoutParams.y : getStatusBarHeightPx() + 20;
+        roamingParams.x = startX;
+        roamingParams.y = startY;
+        roamingView.setVisibility(View.VISIBLE);
+        roamingView.setAlpha(0f);
+        roamingView.setScaleX(0.55f);
+        roamingView.setScaleY(0.55f);
+        try {
+            windowManager.updateViewLayout(roamingView, roamingParams);
+        } catch (IllegalArgumentException ignored) {
+        }
+        roamingBotView.resumeAnimations();
+        roamingView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240L).start();
+    }
+
+    private void animateRoamingPath(
+            int fromX, int fromY,
+            int toX, int toY,
+            float arcHeightPx,
+            long durationMs,
+            Runnable onEnd
+    ) {
+        if (!isRoamingActive || roamingView == null || roamingParams == null || windowManager == null) return;
+        if (roamMoveAnimator != null) roamMoveAnimator.cancel();
+
+        roamMoveAnimator = ValueAnimator.ofFloat(0f, 1f);
+        roamMoveAnimator.setDuration(durationMs);
+        roamMoveAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+        roamMoveAnimator.addUpdateListener(anim -> {
+            if (!isRoamingActive || !isRoamingAdded || roamingView == null) {
+                anim.cancel();
+                return;
+            }
+            float t = (float) anim.getAnimatedValue();
+            int curX = Math.round(fromX + (toX - fromX) * t);
+            int linearY = Math.round(fromY + (toY - fromY) * t);
+            int arcOffset = Math.round((float) (Math.sin(t * Math.PI) * arcHeightPx));
+            roamingParams.x = curX;
+            roamingParams.y = linearY - arcOffset;
+            try {
+                windowManager.updateViewLayout(roamingView, roamingParams);
+            } catch (IllegalArgumentException ignored) {
+            }
+        });
+        roamMoveAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            private boolean cancelled = false;
+
+            @Override
+            public void onAnimationCancel(android.animation.Animator animation) {
+                cancelled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                if (!cancelled && isRoamingActive && onEnd != null) {
+                    onEnd.run();
+                }
+            }
+        });
+        roamMoveAnimator.start();
+    }
+
+    /** Routine 0: Hop out of Dynamic Island -> walk across bottom area -> hop back into Island. */
+    private void runEscapeBottomWalkRoutine() {
+        if (!ensureRoamingOverlayAdded()) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float d = dm.density;
+        int botPx = roamBotBoxPx();
+        int topSafe = getStatusBarHeightPx() + Math.round(12 * d);
+        int bottomSafe = getBottomSafeMarginPx();
+        int walkY = com.scrollbuddy.app.utils.MindfulLogic.clampRoamingY(
+                Math.round(dm.heightPixels * 0.68f), botPx, dm.heightPixels, topSafe, bottomSafe);
+        int leftX = Math.round(18 * d);
+        int rightX = Math.max(leftX + 40, dm.widthPixels - Math.round(170 * d));
+
+        popOutOfIsland("I escaped the island! 👀");
+        roamingBotView.setWalkingMode(true, -1f);
+
+        animateRoamingPath(roamingParams.x, roamingParams.y, leftX, walkY, 26 * d, 950L, () -> {
+            setRoamingBubble("Hey! Look at me instead ✨");
+            roamingBotView.setWalkingMode(true, 1f);
+            com.scrollbuddy.app.utils.HapticHelper.vibrateWalkStep(this, prefsHelper);
+            mainHandler.postDelayed(() -> {
+                if (isRoamingActive) {
+                    com.scrollbuddy.app.utils.HapticHelper.vibrateWalkStep(this, prefsHelper);
+                }
+            }, 1250L);
+            animateRoamingPath(leftX, walkY, rightX, walkY, 12 * d, 2600L, () -> {
+                roamingBotView.setWalkingMode(false, 0f);
+                roamingBotView.reactToTap();
+                setRoamingBubble("Snooze is ticking — take a breather?");
+                mainHandler.postDelayed(this::returnBotToIsland, 1800L);
+            });
+        });
+    }
+
+    /** Routine 1: Peek-a-boo from left screen edge, dash to right edge, then return to Island. */
+    private void runEdgePeekRoutine() {
+        if (!ensureRoamingOverlayAdded()) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float d = dm.density;
+        int botPx = roamBotBoxPx();
+        int topSafe = getStatusBarHeightPx() + Math.round(12 * d);
+        int bottomSafe = getBottomSafeMarginPx();
+        int peekY = com.scrollbuddy.app.utils.MindfulLogic.clampRoamingY(
+                Math.round(dm.heightPixels * 0.42f), botPx, dm.heightPixels, topSafe, bottomSafe);
+        int leftEdgeX = Math.round(6 * d);
+        int rightEdgeX = Math.max(leftEdgeX + 40, dm.widthPixels - Math.round((roamBaseSizeDp + 20) * d));
+
+        popOutOfIsland("Psst... still watching?");
+        roamingBotView.setWalkingMode(true, -1f);
+
+        animateRoamingPath(roamingParams.x, roamingParams.y, leftEdgeX, peekY, 20 * d, 850L, () -> {
+            roamingBotView.setPeekMode(true, true);
+            roamingBotView.triggerBlink(true);
+            com.scrollbuddy.app.utils.HapticHelper.vibrateEdgeKnock(this, prefsHelper);
+            mainHandler.postDelayed(() -> {
+                if (!isRoamingActive) return;
+                setRoamingBubble("Blink break! Look over here 👀");
+                roamingBotView.setWalkingMode(true, 1f);
+                animateRoamingPath(leftEdgeX, peekY, rightEdgeX, peekY + Math.round(48 * d), 34 * d, 1400L, () -> {
+                    roamingBotView.setPeekMode(true, false);
+                    roamingBotView.reactToTap();
+                    com.scrollbuddy.app.utils.HapticHelper.vibrateEdgeKnock(this, prefsHelper);
+                    mainHandler.postDelayed(this::returnBotToIsland, 1600L);
+                });
+            }, 1300L);
+        });
+    }
+
+    /** Routine 2: Playful zigzag hop across the screen with sparkles, then return to Island. */
+    private void runCenterHopRoutine() {
+        if (!ensureRoamingOverlayAdded()) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float d = dm.density;
+        int botPx = roamBotBoxPx();
+        int topSafe = getStatusBarHeightPx() + Math.round(12 * d);
+        int bottomSafe = getBottomSafeMarginPx();
+        int midY = com.scrollbuddy.app.utils.MindfulLogic.clampRoamingY(
+                Math.round(dm.heightPixels * 0.34f), botPx, dm.heightPixels, topSafe, bottomSafe);
+        int lowY = com.scrollbuddy.app.utils.MindfulLogic.clampRoamingY(
+                Math.round(dm.heightPixels * 0.56f), botPx, dm.heightPixels, topSafe, bottomSafe);
+        int centerX = Math.max(16, (dm.widthPixels - Math.round(150 * d)) / 2);
+        int sideX = Math.round(24 * d);
+
+        popOutOfIsland("Boing! Come back to real life ✨");
+        roamingBotView.setWalkingMode(true, 1f);
+
+        animateRoamingPath(roamingParams.x, roamingParams.y, centerX, midY, 44 * d, 900L, () -> {
+            roamingBotView.reactToTap();
+            com.scrollbuddy.app.utils.HapticHelper.vibrateHopBounce(this, prefsHelper);
+            animateRoamingPath(centerX, midY, sideX, lowY, 52 * d, 1000L, () -> {
+                roamingBotView.setWalkingMode(false, 0f);
+                roamingBotView.reactToTap();
+                com.scrollbuddy.app.utils.HapticHelper.vibrateHopBounce(this, prefsHelper);
+                setRoamingBubble("Tap me when you're ready to stop!");
+                mainHandler.postDelayed(this::returnBotToIsland, 1900L);
+            });
+        });
+    }
+
+    private void setIslandGlideHighlight(boolean active) {
+        if (overlayView == null) return;
+        View pill = overlayView.findViewById(R.id.overlay_pill);
+        if (pill == null || !(pill.getBackground() instanceof android.graphics.drawable.GradientDrawable)) return;
+        android.graphics.drawable.GradientDrawable bg =
+                (android.graphics.drawable.GradientDrawable) pill.getBackground().mutate();
+        float d = getResources().getDisplayMetrics().density;
+        if (active) {
+            bg.setStroke(Math.max(2, Math.round(2f * d)), 0xFFF43F5E);
+        } else {
+            bg.setStroke(Math.max(1, Math.round(d)), accentColor);
+        }
+    }
+
+    /** Routine 3: Smoothly glide the Dynamic Island itself left <-> right with hard haptics. */
+    private void runIslandGlideRoutine() {
+        if (overlayView == null || layoutParams == null || windowManager == null || !isOverlayAdded) {
+            scheduleNextRoamCheck(currentRoamIntervalMs());
+            return;
+        }
+        isRoamingActive = true;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int width = overlayView.getWidth() > 0 ? overlayView.getWidth() : Math.round(180 * dm.density);
+        int maxX = Math.max(0, dm.widthPixels - width);
+        int originX = layoutParams.x;
+        int leftX = Math.max(0, Math.round(14 * dm.density));
+        int rightX = Math.max(leftX, maxX - Math.round(14 * dm.density));
+
+        displayMicroBubble("Hey! Time for a real-world break ✨");
+        setIslandGlideHighlight(true);
+        if (cuteBotView != null) cuteBotView.setWalkingMode(true, -1f);
+        com.scrollbuddy.app.utils.HapticHelper.vibrateIslandGlideHard(this, prefsHelper);
+
+        final boolean[] pulsedLeft = {false};
+        final boolean[] pulsedRight = {false};
+
+        if (islandGlideAnimator != null) islandGlideAnimator.cancel();
+        islandGlideAnimator = ValueAnimator.ofInt(originX, leftX, rightX, originX);
+        islandGlideAnimator.setDuration(3200L);
+        islandGlideAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+        islandGlideAnimator.addUpdateListener(anim -> {
+            if (!isRoamingActive || !isOverlayAdded || overlayView == null) {
+                anim.cancel();
+                return;
+            }
+            float f = anim.getAnimatedFraction();
+            if (!pulsedLeft[0] && f >= 0.32f) {
+                pulsedLeft[0] = true;
+                if (cuteBotView != null) cuteBotView.setWalkingMode(true, 1f);
+                com.scrollbuddy.app.utils.HapticHelper.vibrateIslandGlideHard(this, prefsHelper);
+            } else if (!pulsedRight[0] && f >= 0.66f) {
+                pulsedRight[0] = true;
+                if (cuteBotView != null) cuteBotView.setWalkingMode(true, -1f);
+                com.scrollbuddy.app.utils.HapticHelper.vibrateIslandGlideHard(this, prefsHelper);
+            }
+            layoutParams.x = (int) anim.getAnimatedValue();
+            try {
+                windowManager.updateViewLayout(overlayView, layoutParams);
+            } catch (IllegalArgumentException ignored) {
+            }
+        });
+        islandGlideAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                setIslandGlideHighlight(false);
+                if (cuteBotView != null) cuteBotView.setWalkingMode(false, 0f);
+                isRoamingActive = false;
+                scheduleNextRoamCheck(currentRoamIntervalMs());
+            }
+        });
+        islandGlideAnimator.start();
+    }
+
+    private void setRoamingBotSizeDp(int sizeDp) {
+        if (roamingBotView == null) return;
+        int sizePx = Math.round(sizeDp * getResources().getDisplayMetrics().density);
+        android.view.ViewGroup.LayoutParams lp = roamingBotView.getLayoutParams();
+        if (lp != null && (lp.width != sizePx || lp.height != sizePx)) {
+            lp.width = sizePx;
+            lp.height = sizePx;
+            roamingBotView.setLayoutParams(lp);
+        }
+    }
+
+    private void animateRoamingBotSizeDp(
+            int fromDp,
+            int toDp,
+            long durationMs,
+            android.view.animation.Interpolator interpolator,
+            Runnable onEnd
+    ) {
+        if (!isRoamingActive || roamingBotView == null) return;
+        if (roamPuffAnimator != null) roamPuffAnimator.cancel();
+        float d = getResources().getDisplayMetrics().density;
+        int fromPx = Math.round(fromDp * d);
+        int toPx = Math.round(toDp * d);
+        roamPuffAnimator = ValueAnimator.ofInt(fromPx, toPx);
+        roamPuffAnimator.setDuration(durationMs);
+        if (interpolator != null) roamPuffAnimator.setInterpolator(interpolator);
+        roamPuffAnimator.addUpdateListener(anim -> {
+            if (!isRoamingActive || roamingBotView == null) {
+                anim.cancel();
+                return;
+            }
+            int px = (int) anim.getAnimatedValue();
+            android.view.ViewGroup.LayoutParams lp = roamingBotView.getLayoutParams();
+            if (lp != null) {
+                lp.width = px;
+                lp.height = px;
+                roamingBotView.setLayoutParams(lp);
+            }
+        });
+        roamPuffAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            private boolean cancelled = false;
+
+            @Override
+            public void onAnimationCancel(android.animation.Animator animation) {
+                cancelled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                if (!cancelled && isRoamingActive && onEnd != null) {
+                    onEnd.run();
+                }
+            }
+        });
+        roamPuffAnimator.start();
+    }
+
+    /**
+     * Routine 4 ("Puff-Up / Almost-Burst"): CuteBot inflates in 3 tense trembling puffs
+     * (64dp -> 92dp -> 124dp) like it's about to pop, then playfully whoosh-deflates back
+     * to normal size without bursting!
+     */
+    private void runPuffAlmostBurstRoutine() {
+        if (!ensureRoamingOverlayAdded()) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float d = dm.density;
+        final int base = roamBaseSizeDp;
+        final int s1 = Math.min(Math.round(base * 1.2f), 170);
+        final int s2 = Math.min(Math.round(base * 1.45f), 188);
+        final int s3 = Math.min(Math.round(base * 1.7f), 204);
+        int maxBotPx = Math.round((s3 + 40) * d);
+        int topSafe = getStatusBarHeightPx() + Math.round(16 * d);
+        int bottomSafe = getBottomSafeMarginPx();
+        int targetY = com.scrollbuddy.app.utils.MindfulLogic.clampRoamingY(
+                Math.round(dm.heightPixels * 0.30f), maxBotPx, dm.heightPixels, topSafe, bottomSafe);
+        int centerX = Math.max(16, (dm.widthPixels - Math.round((s3 + 16) * d)) / 2);
+
+        popOutOfIsland("Uh-oh... too many reels 🎈");
+        setRoamingBotSizeDp(base);
+        roamingBotView.setWalkingMode(true, 0f);
+
+        animateRoamingPath(roamingParams.x, roamingParams.y, centerX, targetY, 32 * d, 750L, () -> {
+            // Puff stage 1: 64dp -> 86dp
+            roamingBotView.setPuffTension(0.35f);
+            com.scrollbuddy.app.utils.HapticHelper.vibratePuffTension(this, prefsHelper, 1);
+            animateRoamingBotSizeDp(base, s1, 520L, new android.view.animation.OvershootInterpolator(1.2f), () -> {
+                // Puff stage 2: 86dp -> 108dp
+                setRoamingBubble("Whoa... I'm puffing up!!");
+                roamingBotView.setPuffTension(0.70f);
+                com.scrollbuddy.app.utils.HapticHelper.vibratePuffTension(this, prefsHelper, 2);
+                animateRoamingBotSizeDp(s1, s2, 560L, new android.view.animation.OvershootInterpolator(1.4f), () -> {
+                    // Puff stage 3 (almost-burst peak!):
+                    setRoamingBubble("WAIT—I'M GONNA POP!! 🎈💥");
+                    roamingBotView.setExpression(com.scrollbuddy.app.utils.MindfulLogic.EXPR_PLEADING);
+                    roamingBotView.setPuffTension(1.0f);
+                    com.scrollbuddy.app.utils.HapticHelper.vibratePuffTension(this, prefsHelper, 3);
+                    animateRoamingBotSizeDp(s2, s3, 620L, new android.view.animation.OvershootInterpolator(1.5f), () -> {
+                        // Hold tense for a beat, then WHOOSH deflate (no burst!)
+                        mainHandler.postDelayed(() -> {
+                            if (!isRoamingActive) return;
+                            roamingBotView.setPuffTension(0f);
+                            com.scrollbuddy.app.utils.HapticHelper.vibratePuffDeflate(this, prefsHelper);
+                            setRoamingBubble("Phew!! Close one — take a breather? ✨");
+                            animateRoamingBotSizeDp(s3, base, 480L,
+                                    new android.view.animation.OvershootInterpolator(2.1f), () -> {
+                                        roamingBotView.reactToTap();
+                                        mainHandler.postDelayed(this::returnBotToIsland, 1700L);
+                                    });
+                        }, 650L);
+                    });
+                });
+            });
+        });
+    }
+
+    /**
+     * Routine 5 ("Spin-Dash / Zoomies"): CuteBot spins rapidly while zipping around the
+     * screen edges in a wide loop, lands dizzy, then hops back to the Dynamic Island.
+     */
+    private void runSpinZoomiesRoutine() {
+        if (!ensureRoamingOverlayAdded()) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float d = dm.density;
+        int botPx = roamBotBoxPx();
+        int topSafe = getStatusBarHeightPx() + Math.round(14 * d);
+        int bottomSafe = getBottomSafeMarginPx();
+        int topY = com.scrollbuddy.app.utils.MindfulLogic.clampRoamingY(
+                Math.round(dm.heightPixels * 0.22f), botPx, dm.heightPixels, topSafe, bottomSafe);
+        int lowY = com.scrollbuddy.app.utils.MindfulLogic.clampRoamingY(
+                Math.round(dm.heightPixels * 0.62f), botPx, dm.heightPixels, topSafe, bottomSafe);
+        int leftX = Math.round(18 * d);
+        int rightX = Math.max(leftX + 40, dm.widthPixels - Math.round(160 * d));
+        int centerX = Math.max(16, (dm.widthPixels - Math.round(160 * d)) / 2);
+
+        popOutOfIsland("Zoomies!! Catch me 🌀");
+        roamingBotView.setZoomiesSpin(true);
+        com.scrollbuddy.app.utils.HapticHelper.vibrateZoomiesZip(this, prefsHelper);
+
+        animateRoamingPath(roamingParams.x, roamingParams.y, rightX, topY, 20 * d, 520L, () -> {
+            animateRoamingPath(rightX, topY, rightX, lowY, 16 * d, 520L, () -> {
+                com.scrollbuddy.app.utils.HapticHelper.vibrateHopBounce(this, prefsHelper);
+                animateRoamingPath(rightX, lowY, leftX, lowY, 28 * d, 620L, () -> {
+                    animateRoamingPath(leftX, lowY, centerX, topY + Math.round(60 * d), 34 * d, 600L, () -> {
+                        roamingBotView.setZoomiesSpin(false);
+                        roamingBotView.setExpression(com.scrollbuddy.app.utils.MindfulLogic.EXPR_DIZZY);
+                        roamingBotView.reactToTap();
+                        setRoamingBubble("Whoa, dizzy from all that scrolling! 😵‍💫");
+                        mainHandler.postDelayed(this::returnBotToIsland, 1750L);
+                    });
+                });
+            });
+        });
+    }
+
+    private int roamBotBoxPx() {
+        return Math.round((roamBaseSizeDp + 44) * getResources().getDisplayMetrics().density);
+    }
+
+    private boolean isDefocusNow() {
+        return isOverLimitNow() || isSnoozedNow();
+    }
+
+    /** Rolls the next routine's bot size (much bigger in defocus mode). */
+    private void prepareRoamSize() {
+        if (!ensureRoamingOverlayAdded()) return;
+        roamBaseSizeDp = com.scrollbuddy.app.utils.MindfulLogic.randomRoamBotSizeDp(
+                isDefocusNow(), currentRoamEscalationTier(), roamRandom);
+    }
+
+    private boolean shouldChainOutside() {
+        return !catchHold
+                && prefsHelper != null
+                && prefsHelper.isBotRoamingEnabled()
+                && shortSession && isTargetAppActive
+                && !isShieldAdded && !isShieldVisible
+                && com.scrollbuddy.app.utils.MindfulLogic.shouldStayOutside(
+                        isDefocusNow(), routinesSinceReturn);
+    }
+
+    private void runRoutine(int routine) {
+        switch (routine) {
+            case 0: runEscapeBottomWalkRoutine(); break;
+            case 1: runEdgePeekRoutine(); break;
+            case 2: runCenterHopRoutine(); break;
+            case 4: runPuffAlmostBurstRoutine(); break;
+            case 5: runSpinZoomiesRoutine(); break;
+            case 6: runWaveSignRoutine(); break;
+            default: runCornerSneakPeekRoutine(); break;
+        }
+    }
+
+    /**
+     * Routine 6 ("Wave & Sign"): CuteBot hops to upper-center with pleading/proud eyes,
+     * pulses a calm heartbeat haptic, and holds up a friendly stretch/water reminder sign.
+     */
+    private void runWaveSignRoutine() {
+        if (!ensureRoamingOverlayAdded()) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float d = dm.density;
+        int botPx = roamBotBoxPx();
+        int topSafe = getStatusBarHeightPx() + Math.round(16 * d);
+        int bottomSafe = getBottomSafeMarginPx();
+        int signY = com.scrollbuddy.app.utils.MindfulLogic.clampRoamingY(
+                Math.round(dm.heightPixels * 0.28f), botPx, dm.heightPixels, topSafe, bottomSafe);
+        int centerX = Math.max(16, (dm.widthPixels - Math.round((roamBaseSizeDp + 64) * d)) / 2);
+
+        String[] signs = {
+                "📋 Stretch your shoulders! ✨",
+                "💧 Sip some water right now!",
+                "👀 Look 20ft away for 10s!",
+                "🌿 Real life is waiting for you!"
+        };
+        popOutOfIsland(signs[roamRandom.nextInt(signs.length)]);
+        roamingBotView.setExpression(com.scrollbuddy.app.utils.MindfulLogic.EXPR_PLEADING);
+        roamingBotView.setWalkingMode(true, 0f);
+
+        animateRoamingPath(roamingParams.x, roamingParams.y, centerX, signY, 34 * d, 820L, () -> {
+            roamingBotView.setWalkingMode(false, 0f);
+            roamingBotView.reactToTap();
+            com.scrollbuddy.app.utils.HapticHelper.vibrateHeartbeat(this, prefsHelper);
+            mainHandler.postDelayed(() -> {
+                if (!isRoamingActive) return;
+                roamingBotView.setExpression(com.scrollbuddy.app.utils.MindfulLogic.EXPR_PROUD);
+                roamingBotView.reactToTap();
+                mainHandler.postDelayed(this::returnBotToIsland, 1600L);
+            }, 1500L);
+        });
+    }
+
+    /**
+     * Routine 7 ("Corner Sneak Peek"): CuteBot sneaks into a bottom corner with curious eyes,
+     * peeks inward, then darts across to the opposite bottom corner!
+     */
+    private void runCornerSneakPeekRoutine() {
+        if (!ensureRoamingOverlayAdded()) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float d = dm.density;
+        int botPx = roamBotBoxPx();
+        int topSafe = getStatusBarHeightPx() + Math.round(14 * d);
+        int bottomSafe = getBottomSafeMarginPx();
+        int cornerY = com.scrollbuddy.app.utils.MindfulLogic.clampRoamingY(
+                Math.round(dm.heightPixels * 0.72f), botPx, dm.heightPixels, topSafe, bottomSafe);
+        int leftX = Math.round(8 * d);
+        int rightX = Math.max(leftX + 40, dm.widthPixels - Math.round((roamBaseSizeDp + 24) * d));
+
+        popOutOfIsland("Psst... I see you scrolling 👀");
+        roamingBotView.setExpression(com.scrollbuddy.app.utils.MindfulLogic.EXPR_CURIOUS);
+        roamingBotView.setWalkingMode(true, -1f);
+
+        animateRoamingPath(roamingParams.x, roamingParams.y, leftX, cornerY, 22 * d, 820L, () -> {
+            roamingBotView.setPeekMode(true, true);
+            com.scrollbuddy.app.utils.HapticHelper.vibrateEdgeKnock(this, prefsHelper);
+            mainHandler.postDelayed(() -> {
+                if (!isRoamingActive) return;
+                setRoamingBubble("Over here too! Take a breather? ✨");
+                roamingBotView.setExpression(com.scrollbuddy.app.utils.MindfulLogic.EXPR_SMUG);
+                roamingBotView.setWalkingMode(true, 1f);
+                animateRoamingPath(leftX, cornerY, rightX, cornerY, 40 * d, 1150L, () -> {
+                    roamingBotView.setPeekMode(true, false);
+                    roamingBotView.setExpression(com.scrollbuddy.app.utils.MindfulLogic.EXPR_PLEADING);
+                    com.scrollbuddy.app.utils.HapticHelper.vibrateEdgeKnock(this, prefsHelper);
+                    mainHandler.postDelayed(this::returnBotToIsland, 1650L);
+                });
+            }, 1350L);
+        });
+    }
+
+    private void chainNextRoutineWhileOutside() {
+        if (roamingBotView != null) {
+            roamingBotView.setWalkingMode(false, 0f);
+            roamingBotView.setPuffTension(0f);
+            roamingBotView.setZoomiesSpin(false);
+            roamingBotView.setPeekMode(false, true);
+        }
+        String[] idle = {"Still here 👀", "Look at me, not the reel!", "Psst... over here", "One more trick!"};
+        setRoamingBubble(idle[roamRandom.nextInt(idle.length)]);
+        mainHandler.removeCallbacks(chainRunnable);
+        mainHandler.postDelayed(chainRunnable,
+                com.scrollbuddy.app.utils.MindfulLogic.randomOutsideGapMs(roamRandom));
+    }
+
+    private void runChainedRoutine() {
+        if (!isRoamingActive || !isRoamingAdded || roamingView == null) return;
+        if (catchHold) return;
+        if (!isDefocusNow() || !shortSession || !isTargetAppActive || isShieldAdded || isShieldVisible) {
+            forceReturnBotToIsland();
+            return;
+        }
+        int next = com.scrollbuddy.app.utils.MindfulLogic.pickRandomRoamRoutine(lastRoamRoutine, roamRandom);
+        if (next == 3) {
+            next = com.scrollbuddy.app.utils.MindfulLogic.pickRandomRoamRoutine(3, roamRandom);
+        }
+        lastRoamRoutine = next;
+        prepareRoamSize();
+        runRoutine(next);
+    }
+
+    /**
+     * Called when a routine ends. In defocus mode CuteBot stays outside and chains the next
+     * routine after a short gap; it only rests in the island after a few routines.
+     */
+    private void returnBotToIsland() {
+        if (isRoamingActive && isRoamingAdded && roamingView != null && shouldChainOutside()) {
+            routinesSinceReturn++;
+            chainNextRoutineWhileOutside();
+            return;
+        }
+        forceReturnBotToIsland();
+    }
+
+    private void forceReturnBotToIsland() {
+        mainHandler.removeCallbacks(chainRunnable);
+        catchHold = false;
+        if (!isRoamingActive || !isRoamingAdded || roamingView == null || roamingParams == null) {
+            cancelRoamingImmediately();
+            return;
+        }
+        if (roamingActionsView != null) roamingActionsView.setVisibility(View.GONE);
+        setRoamingBubble("Back to the island!");
+        if (roamingBotView != null) {
+            roamingBotView.setPeekMode(false, true);
+            roamingBotView.setPuffTension(0f);
+            roamingBotView.setZoomiesSpin(false);
+            roamingBotView.setWalkingMode(true, 0f);
+        }
+        int targetX = layoutParams != null ? layoutParams.x : 0;
+        int targetY = layoutParams != null ? layoutParams.y : getStatusBarHeightPx() + 20;
+        float arc = 28 * getResources().getDisplayMetrics().density;
+
+        animateRoamingPath(roamingParams.x, roamingParams.y, targetX, targetY, arc, 780L, () -> {
+            if (roamingBotView != null) {
+                roamingBotView.setWalkingMode(false, 0f);
+                roamingBotView.pauseAnimations();
+            }
+            if (roamingView != null) {
+                roamingView.setVisibility(View.GONE);
+            }
+            setIslandBotEscaped(false);
+            if (cuteBotView != null) cuteBotView.reactToTap();
+            isRoamingActive = false;
+            isBotOutside = false;
+            routinesSinceReturn = 0;
+            long nextCheck = isDefocusNow()
+                    ? 2_500L + roamRandom.nextInt(2_001)
+                    : currentRoamIntervalMs();
+            scheduleNextRoamCheck(nextCheck);
+        });
+    }
+
+    private void cancelRoamingImmediately() {
+        mainHandler.removeCallbacks(roamScheduler);
+        mainHandler.removeCallbacks(chainRunnable);
+        isBotOutside = false;
+        catchHold = false;
+        routinesSinceReturn = 0;
+        isRoamingActive = false;
+        setIslandGlideHighlight(false);
+        if (roamMoveAnimator != null) {
+            roamMoveAnimator.cancel();
+            roamMoveAnimator = null;
+        }
+        if (roamPuffAnimator != null) {
+            roamPuffAnimator.cancel();
+            roamPuffAnimator = null;
+        }
+        if (islandGlideAnimator != null) {
+            islandGlideAnimator.cancel();
+            islandGlideAnimator = null;
+        }
+        if (roamingBotView != null) {
+            roamingBotView.setWalkingMode(false, 0f);
+            roamingBotView.setPeekMode(false, true);
+            roamingBotView.setPuffTension(0f);
+            roamingBotView.setZoomiesSpin(false);
+            roamingBotView.setExpression(com.scrollbuddy.app.utils.MindfulLogic.EXPR_NEUTRAL);
+            roamingBotView.pauseAnimations();
+        }
+        if (roamingActionsView != null) {
+            roamingActionsView.setVisibility(View.GONE);
+        }
+        if (roamingBubbleText != null) {
+            roamingBubbleText.setVisibility(View.GONE);
+        }
+        if (roamingView != null) {
+            roamingView.animate().cancel();
+            roamingView.setVisibility(View.GONE);
+        }
+        if (cuteBotView != null) {
+            cuteBotView.setWalkingMode(false, 0f);
+            setIslandBotEscaped(false);
+        }
+    }
+
     private void presentLimitShield(int totalCount, int dailyLimit, boolean isFocusMode) {
         if (windowManager == null || !PermissionHelper.canDrawOverlays(this) || isShieldAdded) {
             return;
@@ -368,6 +1372,7 @@ public class FloatingOverlayService extends Service {
         shieldView = LayoutInflater.from(this).inflate(R.layout.layout_limit_shield, null);
         View card = shieldView.findViewById(R.id.shield_card);
         shieldBotView = shieldView.findViewById(R.id.cute_bot_shield);
+        shieldRing = shieldView.findViewById(R.id.shield_breath_ring);
         TextView countChip = shieldView.findViewById(R.id.tv_shield_count_chip);
         TextView titleView = shieldView.findViewById(R.id.tv_shield_title);
         TextView messageView = shieldView.findViewById(R.id.tv_shield_message);
@@ -398,17 +1403,24 @@ public class FloatingOverlayService extends Service {
         }
 
         shieldBotView.setBotStyle(prefsHelper.getBotStyle());
+        shieldBotView.setAccessory(prefsHelper.getBotAccessory());
         shieldBotView.setLimitProgress(1.0f);
         shieldBotView.setOnClickListener(v -> shieldBotView.reactToTap());
 
         boolean strictMode = prefsHelper.isStrictModeEnabled();
         if (strictMode) {
+            shieldView.findViewById(R.id.btn_shield_timed_break).setEnabled(false);
+            shieldView.findViewById(R.id.btn_shield_short_break).setEnabled(false);
+            shieldView.findViewById(R.id.btn_shield_timed_break).setAlpha(.55f);
+            shieldView.findViewById(R.id.btn_shield_short_break).setAlpha(.55f);
             snoozeBtn.setText("Complete 10s breath to unlock snooze");
             snoozeBtn.setEnabled(false);
             snoozeBtn.setAlpha(0.55f);
         }
 
         breatheBtn.setOnClickListener(v -> startGuidedBreathing(breatheBtn, snoozeBtn));
+        shieldView.findViewById(R.id.btn_shield_timed_break).setOnClickListener(v -> startTimedBreak(SNOOZE_DURATION_MS));
+        shieldView.findViewById(R.id.btn_shield_short_break).setOnClickListener(v -> startTimedBreak(60_000L));
 
         takeBreakBtn.setOnClickListener(v -> {
             dismissLimitShield();
@@ -425,8 +1437,15 @@ public class FloatingOverlayService extends Service {
             if (!snoozeBtn.isEnabled()) {
                 return;
             }
-            prefsHelper.setLimitShieldSnoozeUntil(System.currentTimeMillis() + SNOOZE_DURATION_MS);
+            long nowMs = System.currentTimeMillis();
+            snoozeStartedAtMs = nowMs;
+            prefsHelper.setLimitShieldSnoozeUntil(nowMs + SNOOZE_DURATION_MS);
             dismissLimitShield();
+            // Start live snooze countdown in pill and launch playful roaming shortly
+            mainHandler.removeCallbacks(breakTicker);
+            mainHandler.post(breakTicker);
+            roamCooldownUntil = 0L;
+            scheduleNextRoamCheck(4500L);
         });
 
         int shieldHeight = computeShieldHeightPx();
@@ -447,6 +1466,7 @@ public class FloatingOverlayService extends Service {
             windowManager.addView(shieldView, shieldParams);
             isShieldAdded = true;
             isShieldVisible = true;
+            cancelRoamingImmediately();
             shieldBotView.resumeAnimations();
 
             shieldView.setAlpha(0f);
@@ -464,6 +1484,14 @@ public class FloatingOverlayService extends Service {
             isShieldVisible = false;
             shieldView = null;
         }
+    }
+
+    private void startTimedBreak(long durationMs) {
+        prefsHelper.startMindfulBreak(System.currentTimeMillis() + durationMs);
+        dismissLimitShield();
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { startActivity(home); } catch (Exception ignored) {}
     }
 
     /**
@@ -509,6 +1537,12 @@ public class FloatingOverlayService extends Service {
                 return;
             }
             float sec = (float) anim.getAnimatedValue();
+            if (shieldRing != null) {
+                float scale = sec < 4 ? .9f + .28f * sec / 4
+                        : sec < 6 ? 1.18f : 1.18f - .28f * Math.min(1f, (sec - 6) / 4);
+                shieldRing.setScaleX(scale);
+                shieldRing.setScaleY(scale);
+            }
             if (sec < 4f) {
                 float p = sec / 4f;
                 shieldBotView.setBreathingOverride(0.90f + p * 0.28f);
@@ -522,12 +1556,25 @@ public class FloatingOverlayService extends Service {
                 breatheBtn.setText(String.format(Locale.getDefault(), "Exhale slowly... %ds", Math.max(1, 10 - (int) sec)));
             } else {
                 shieldBotView.clearBreathingOverride();
+                if (shieldRing != null) { shieldRing.setScaleX(1); shieldRing.setScaleY(1); }
                 shieldBotView.reactToScroll();
                 breatheBtn.setText("Nice & calm — Ready!");
                 breatheBtn.setEnabled(true);
                 snoozeBtn.setText("Snooze 5 min");
                 snoozeBtn.setEnabled(true);
                 snoozeBtn.setAlpha(1.0f);
+                shieldView.findViewById(R.id.btn_shield_timed_break).setEnabled(true);
+                shieldView.findViewById(R.id.btn_shield_short_break).setEnabled(true);
+                shieldView.findViewById(R.id.btn_shield_timed_break).setAlpha(1f);
+                shieldView.findViewById(R.id.btn_shield_short_break).setAlpha(1f);
+            }
+        });
+        breathingAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationCancel(android.animation.Animator animation) {
+                if (shieldBotView != null) shieldBotView.clearBreathingOverride();
+                if (shieldRing != null) { shieldRing.setScaleX(1); shieldRing.setScaleY(1); }
+                breatheBtn.setText("Take a 10s Breath");
+                breatheBtn.setEnabled(true);
             }
         });
         breathingAnimator.start();
@@ -587,12 +1634,16 @@ public class FloatingOverlayService extends Service {
         microBubbleText = overlayView.findViewById(R.id.tv_overlay_bubble);
 
         cuteBotView.setBotStyle(prefsHelper.getBotStyle());
+        cuteBotView.setAccessory(prefsHelper.getBotAccessory());
 
         DisplayMetrics dm = getResources().getDisplayMetrics();
         float density = dm.density;
-        int estimatedPillWidth = Math.round(176 * density);
-        int defaultX = Math.max(0, (dm.widthPixels - estimatedPillWidth) / 2);
-        int defaultY = Math.round(40 * density);
+        overlayView.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int defaultX = Math.max(0, (dm.widthPixels - overlayView.getMeasuredWidth()) / 2);
+        int statusBarId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        int statusBarHeight = statusBarId > 0 ? getResources().getDimensionPixelSize(statusBarId) : 0;
+        int defaultY = statusBarHeight + Math.round(6 * density);
 
         layoutParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -605,6 +1656,14 @@ public class FloatingOverlayService extends Service {
         layoutParams.gravity = Gravity.TOP | Gravity.START;
         layoutParams.x = prefsHelper.getOverlayX(defaultX);
         layoutParams.y = prefsHelper.getOverlayY(defaultY);
+        overlayView.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (layoutParams == null || windowManager == null
+                    || !isOverlayAdded || right - left == oldRight - oldLeft) return;
+            int maxX = Math.max(0, getResources().getDisplayMetrics().widthPixels - (right - left));
+            layoutParams.x = prefsHelper.hasOverlayPosition()
+                    ? Math.max(0, Math.min(maxX, prefsHelper.getOverlayX(layoutParams.x))) : maxX / 2;
+            try { windowManager.updateViewLayout(view, layoutParams); } catch (IllegalArgumentException ignored) {}
+        });
 
         final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
 
@@ -614,6 +1673,7 @@ public class FloatingOverlayService extends Service {
             private float initialTouchX;
             private float initialTouchY;
             private boolean isDragging;
+            private long downTime;
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
@@ -622,6 +1682,8 @@ public class FloatingOverlayService extends Service {
                 }
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
+
+                        downTime = android.os.SystemClock.uptimeMillis();
                         initialX = layoutParams.x;
                         initialY = layoutParams.y;
                         initialTouchX = event.getRawX();
@@ -652,12 +1714,13 @@ public class FloatingOverlayService extends Service {
                         if (isDragging) {
                             prefsHelper.saveOverlayPosition(layoutParams.x, layoutParams.y);
                         } else {
-                            if (cuteBotView != null) {
-                                cuteBotView.reactToScroll();
+                            if (android.os.SystemClock.uptimeMillis() - downTime > 600) {
+                                Intent launchIntent = new Intent(FloatingOverlayService.this, MainActivity.class);
+                                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                                startActivity(launchIntent);
+                            } else {
+                                if (cuteBotView != null) cuteBotView.reactToTap();
                             }
-                            Intent launchIntent = new Intent(FloatingOverlayService.this, MainActivity.class);
-                            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                            startActivity(launchIntent);
                         }
                         return true;
 
@@ -674,6 +1737,26 @@ public class FloatingOverlayService extends Service {
         } catch (Exception ignored) {
             isOverlayAdded = false;
         }
+    }
+
+    private void updatePillAccent(float ratio) {
+        if (overlayView == null) return;
+        int tier = ratio >= 1 ? 3 : ratio >= .8f ? 2 : ratio >= .5f ? 1 : 0;
+        if (tier == accentTier) return;
+        accentTier = tier;
+        int target = new int[]{0x663F506C, 0xAA818CF8, 0xAAFBBF24, 0xDDFB7185}[tier];
+        View pill = overlayView.findViewById(R.id.overlay_pill);
+        if (!(pill.getBackground() instanceof android.graphics.drawable.GradientDrawable)) return;
+        android.graphics.drawable.GradientDrawable background =
+                (android.graphics.drawable.GradientDrawable) pill.getBackground().mutate();
+        if (accentAnimator != null) accentAnimator.cancel();
+        accentAnimator = ValueAnimator.ofArgb(accentColor, target);
+        accentAnimator.setDuration(350);
+        accentAnimator.addUpdateListener(a -> {
+            accentColor = (int) a.getAnimatedValue();
+            background.setStroke(Math.max(1, Math.round(getResources().getDisplayMetrics().density)), accentColor);
+        });
+        accentAnimator.start();
     }
 
     private void animateCountPop(View view) {
@@ -700,6 +1783,15 @@ public class FloatingOverlayService extends Service {
                 && PermissionHelper.canDrawOverlays(this)
                 && isTargetAppActive;
         overlayView.setVisibility(shouldShow ? View.VISIBLE : View.GONE);
+        if (shouldShow) {
+            scheduleNextRoamCheck(currentRoamInitialDelayMs());
+        } else {
+            cancelRoamingImmediately();
+        }
+        mainHandler.removeCallbacks(breakTicker);
+        if (shouldShow && (prefsHelper.getMindfulBreakEnd() > 0 || isSnoozedNow())) {
+            mainHandler.post(breakTicker);
+        }
         if (!shouldShow && microBubbleText != null) {
             mainHandler.removeCallbacks(hideBubbleRunnable);
             microBubbleText.setVisibility(View.GONE);
@@ -734,7 +1826,13 @@ public class FloatingOverlayService extends Service {
 
     @Override
     public void onDestroy() {
+        unregisterReceiver(screenReceiver);
         super.onDestroy();
+        mainHandler.removeCallbacksAndMessages(null);
+        cancelRoamingImmediately();
+        removeRoamingOverlay();
+
+        if (accentAnimator != null) accentAnimator.cancel();
         mainHandler.removeCallbacks(hideBubbleRunnable);
         dismissLimitShield();
         if (cuteBotView != null) {

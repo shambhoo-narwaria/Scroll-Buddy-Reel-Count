@@ -41,6 +41,27 @@ public class PrefsHelper {
     public static final int BOT_STYLE_CAT = 1;
     public static final int BOT_STYLE_CYBER = 2;
     public static final int BOT_STYLE_CLOUD = 3;
+    public static final int BOT_STYLE_BUNNY = 4, BOT_STYLE_FROG = 5,
+            BOT_STYLE_FOX = 6, BOT_STYLE_PIXEL = 7;
+    public static final int BOT_STYLE_MOCHI = 8, BOT_STYLE_AXOLOTL = 9,
+            BOT_STYLE_MUSHROOM = 10;
+    public static int validBotStyle(int value) { return value >= 0 && value <= 10 ? value : BOT_STYLE_PEARL; }
+    public static int validAccessory(int value) { return value >= 0 && value <= 8 ? value : 0; }
+    public int getBotAccessory() { return validAccessory(prefs.getInt("bot_accessory", 0)); }
+    public void setBotAccessory(int value) { prefs.edit().putInt("bot_accessory", validAccessory(value)).apply(); }
+    public void startMindfulBreak(long endMs) {
+        prefs.edit().putLong("mindful_break_end", endMs).putLong(KEY_LIMIT_SHIELD_SNOOZE_UNTIL, endMs).apply();
+    }
+    public long getMindfulBreakEnd() { return prefs.getLong("mindful_break_end", 0); }
+    public int settleMindfulBreak(long now) {
+        long end = getMindfulBreakEnd();
+        int count = prefs.getInt("completed_mindful_breaks", 0);
+        if (end > 0 && now >= end) {
+            count++;
+            prefs.edit().remove("mindful_break_end").putInt("completed_mindful_breaks", count).apply();
+        }
+        return count;
+    }
 
     private final SharedPreferences prefs;
 
@@ -109,6 +130,18 @@ public class PrefsHelper {
         return prefs.getInt(KEY_OVERLAY_X, defaultX);
     }
 
+    public boolean hasOverlayPosition() { return prefs.contains(KEY_OVERLAY_X) && prefs.contains(KEY_OVERLAY_Y); }
+    public boolean isBotRoamingEnabled() { return prefs.getBoolean("bot_roaming_enabled", true); }
+    public void setBotRoamingEnabled(boolean enabled) {
+        prefs.edit().putBoolean("bot_roaming_enabled", enabled).apply();
+    }
+    public boolean isBotRoamingBeforeLimitEnabled() {
+        return prefs.getBoolean("bot_roaming_before_limit_enabled", false);
+    }
+    public void setBotRoamingBeforeLimitEnabled(boolean enabled) {
+        prefs.edit().putBoolean("bot_roaming_before_limit_enabled", enabled).apply();
+    }
+
     public int getOverlayY(int defaultY) {
         return prefs.getInt(KEY_OVERLAY_Y, defaultY);
     }
@@ -144,11 +177,19 @@ public class PrefsHelper {
     }
 
     public int getBotStyle() {
-        return prefs.getInt(KEY_BOT_STYLE, BOT_STYLE_PEARL);
+        return validBotStyle(prefs.getInt(KEY_BOT_STYLE, BOT_STYLE_PEARL));
     }
 
     public void setBotStyle(int style) {
         prefs.edit().putInt(KEY_BOT_STYLE, style).apply();
+    }
+
+    public static final int HAPTIC_GENTLE = 0;
+    public static final int HAPTIC_STRONG = 1;
+    public static final int HAPTIC_HARD = 2;
+
+    public static int validHapticIntensity(int value) {
+        return value >= HAPTIC_GENTLE && value <= HAPTIC_HARD ? value : HAPTIC_HARD;
     }
 
     public boolean isHapticsEnabled() {
@@ -157,6 +198,14 @@ public class PrefsHelper {
 
     public void setHapticsEnabled(boolean enabled) {
         prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, enabled).apply();
+    }
+
+    public int getHapticIntensity() {
+        return validHapticIntensity(prefs.getInt("haptic_intensity", HAPTIC_HARD));
+    }
+
+    public void setHapticIntensity(int intensity) {
+        prefs.edit().putInt("haptic_intensity", validHapticIntensity(intensity)).apply();
     }
 
     public boolean isStrictModeEnabled() {

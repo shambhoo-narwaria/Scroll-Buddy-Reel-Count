@@ -7,6 +7,7 @@
     android:orientation="vertical">
 
     <LinearLayout
+        android:id="@+id/overlay_pill"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_overlay_pill"
@@ -24,6 +25,12 @@
             android:layout_height="32dp"
             android:layout_marginEnd="8dp" />
 
+        <LinearLayout
+            android:id="@+id/overlay_counts"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
         <View
             android:layout_width="7dp"
             android:layout_height="7dp"
@@ -81,6 +88,7 @@
             android:textSize="11sp"
             android:textStyle="bold"
             tools:text="20/50" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- Ephemeral CuteBot Micro Speech Bubble -->

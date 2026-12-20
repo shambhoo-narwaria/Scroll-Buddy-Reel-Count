@@ -22,10 +22,15 @@
         android:paddingTop="24dp"
         android:paddingBottom="20dp">
 
-        <com.scrollbuddy.app.ui.CuteBotView
-            android:id="@+id/cute_bot_shield"
-            android:layout_width="88dp"
-            android:layout_height="88dp" />
+        <FrameLayout android:layout_width="96dp" android:layout_height="96dp">
+            <View android:id="@+id/shield_breath_ring"
+                android:layout_width="88dp" android:layout_height="88dp"
+                android:layout_gravity="center" android:background="@drawable/bg_breathing_ring" />
+            <com.scrollbuddy.app.ui.CuteBotView
+                android:id="@+id/cute_bot_shield"
+                android:layout_width="88dp" android:layout_height="88dp"
+                android:layout_gravity="center" />
+        </FrameLayout>
 
         <TextView
             android:id="@+id/tv_shield_count_chip"
@@ -109,6 +114,27 @@
             android:textStyle="bold" />
 
         <!-- Guided 10s Breathing Calm-Down Button -->
+        <TextView
+            android:id="@+id/btn_shield_timed_break"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_alternative_box"
+            android:gravity="center"
+            android:text="Start a 5-minute real-world break"
+            android:textColor="#E0E7FF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btn_shield_short_break"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:gravity="center"
+            android:text="Start a 1-minute break"
+            android:textColor="#E0E7FF"
+            android:textSize="13sp" />
+
         <TextView
             android:id="@+id/btn_shield_breathe"
             android:layout_width="match_parent"

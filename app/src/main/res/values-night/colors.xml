@@ -1,35 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="md_theme_primary">#818CF8</color>
-    <color name="md_theme_onPrimary">#1E1B4B</color>
-    <color name="md_theme_primaryContainer">#312E81</color>
-    <color name="md_theme_onPrimaryContainer">#E0E7FF</color>
+    <!-- Soft Pop (night): plum-navy tonal surfaces, lightened accents -->
+    <color name="md_theme_primary">#B49CFF</color>
+    <color name="md_theme_onPrimary">#1B1233</color>
+    <color name="md_theme_primaryContainer">#3A2A78</color>
+    <color name="md_theme_onPrimaryContainer">#EDE7FF</color>
 
-    <color name="md_theme_secondary">#A5B4FC</color>
-    <color name="md_theme_onSecondary">#1E1B4B</color>
-    <color name="md_theme_secondaryContainer">#1E293B</color>
-    <color name="md_theme_onSecondaryContainer">#E2E8F0</color>
+    <color name="md_theme_secondary">#FF8FBE</color>
+    <color name="md_theme_onSecondary">#3B0A22</color>
+    <color name="md_theme_secondaryContainer">#4A1A35</color>
+    <color name="md_theme_onSecondaryContainer">#FFE3EF</color>
 
-    <color name="md_theme_background">#0B1120</color>
-    <color name="md_theme_onBackground">#F8FAFC</color>
-    <color name="md_theme_surface">#111827</color>
-    <color name="md_theme_onSurface">#F8FAFC</color>
-    <color name="md_theme_surfaceVariant">#1E293B</color>
-    <color name="md_theme_onSurfaceVariant">#94A3B8</color>
-    <color name="md_theme_outline">#334155</color>
-    <color name="md_theme_outlineVariant">#1E293B</color>
+    <color name="md_theme_background">#14111F</color>
+    <color name="md_theme_onBackground">#F4EFFA</color>
+    <color name="md_theme_surface">#1E1A2E</color>
+    <color name="md_theme_surfaceLow">#191527</color>
+    <color name="md_theme_surfaceHigh">#2A2440</color>
+    <color name="md_theme_onSurface">#F4EFFA</color>
+    <color name="md_theme_surfaceVariant">#262037</color>
+    <color name="md_theme_onSurfaceVariant">#B9B2CE</color>
+    <color name="md_theme_outline">#6F678C</color>
+    <color name="md_theme_outlineVariant">#352E4D</color>
 
-    <color name="status_green">#4ADE80</color>
-    <color name="status_green_bg">#14532D</color>
-    <color name="status_red">#F87171</color>
-    <color name="status_red_bg">#7F1D1D</color>
+    <color name="status_green">#4DE3B4</color>
+    <color name="status_green_bg">#0F3D31</color>
+    <color name="status_red">#FF8896</color>
+    <color name="status_red_bg">#4A1721</color>
 
-    <color name="instagram_accent">#F472B6</color>
-    <color name="instagram_bg">#4A1530</color>
-    <color name="youtube_accent">#F87171</color>
-    <color name="youtube_bg">#4C1414</color>
+    <color name="instagram_accent">#FF8FBE</color>
+    <color name="instagram_bg">#4A1A35</color>
+    <color name="youtube_accent">#FF7A88</color>
+    <color name="youtube_bg">#4A1721</color>
 
-    <color name="overlay_pill_bg">#E60F172A</color>
+    <color name="accent_violet">#B49CFF</color>
+    <color name="accent_pink">#FF8FBE</color>
+    <color name="accent_mint">#4DE3B4</color>
+    <color name="accent_amber">#FFC857</color>
+    <color name="accent_coral">#FF7A88</color>
+    <color name="surface_peach">#2B2230</color>
+    <color name="surface_lavender">#2A2440</color>
+    <color name="surface_mint">#12332B</color>
+    <color name="shadow_tint">#00000000</color>
+
+    <color name="overlay_pill_bg">#EB14111F</color>
     <color name="overlay_pill_stroke">#4DFFFFFF</color>
-    <color name="overlay_pill_text">#F9FAFB</color>
+    <color name="overlay_pill_text">#F4EFFA</color>
 </resources>

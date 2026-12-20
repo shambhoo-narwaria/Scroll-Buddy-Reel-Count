@@ -24,6 +24,9 @@ public interface DailyCountDao {
     @Query("SELECT * FROM daily_counts ORDER BY date DESC LIMIT 30")
     LiveData<List<DailyCount>> getLast30Days();
 
+    @Query("SELECT * FROM daily_counts ORDER BY date DESC LIMIT 30")
+    List<DailyCount> getRecentDaysSync();
+
     @Query("DELETE FROM daily_counts WHERE date = :date")
     void resetDate(String date);
 

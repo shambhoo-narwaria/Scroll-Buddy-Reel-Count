@@ -15,12 +15,14 @@ Short-form feeds are designed to keep you swiping on autopilot. **ScrollBuddy** 
 
 ## Key Features
 
-### Expressive CuteBot & Dynamic-Island Top Bar
-- **4 Selectable Bot Styles:** Switch live between **Pearl**, **Cozy Cat**, **Neon Cyber**, and **Sleepy Cloud**.
-- **Alive & Reactive:** Natural blinking eyes, vertical scroll-tracking glances, kawaii `^ ^` happy eyes + floating heart puff on tap, twinkling sparkles, and sleepy `z` mood states.
-- **Floating Top Pill:** Compact draggable pill showing live `IG | YT | total/limit` counts with pop animations, ephemeral micro speech bubbles (*"halfway there"*, *"whoa slow down!"*, *"only 5 scrolls left"*), and an option to auto-hide outside Reels & Shorts.
+### Expressive CuteBot v2 & Soft Pop UI
+- **Soft Pop Design System & 4-Tab Navigation:** Warm cream & plum-night surfaces, punchy violet/pink/mint/coral accents, rounded Nunito typography, circular hero progress ring, quick actions, and clean bottom navigation (**Home · History · Companion · Settings**).
+- **CuteBot v2 & Bot Studio:** 11 expressive companions (**Pearl, Cozy Cat, Neon Cyber, Sleepy Cloud, Sakura Bunny, Matcha Frog, Astro Fox, Pixel Buddy, Mochi, Axolotl, Mushroom Sprite**), 9 accessories (**Crown, Sprout, Headphones, Sleep Cap, Cozy Scarf, Tiny Glasses, Party Hat, Daisy Flower**), dynamic ground shadow, and a 10-mood context-driven expression engine (Calm, Happy, Excited, Curious, Worried, Sleepy, Proud, Dizzy, Smug, Pleading).
+- **Playful Bot Roaming & Hard Haptics:** 8 randomized defocus skills (*Bottom Walk, Edge Peek-a-Boo, Zigzag Hop, Hard-Vibrating Island Glide, Puff-Up / Almost-Burst, Spin-Dash / Zoomies, Wave & Sign, Corner Sneak Peek*) with independent **After Limit / Snooze** and **Roam Before Limit** toggles, larger defocus sizing (`92–136dp`), chained outside-island persistence, and configurable **Gentle / Strong / Hard** haptics.
+- **Floating Top Pill:** Shows live `IG | YT | total/limit` counts (and live snooze countdown) only while inside Instagram Reels or YouTube Shorts and hides automatically on other tabs or apps.
 
 ### Mindful Limit Break Shield & Focus Controls
+- **Timed Breaks:** Start a one- or five-minute break from the shield. The dashboard and visible pill show the remaining time. Strict Mode requires the guided breath before starting a timed break. Completed timers are counted when the app next checks them; elapsed time does not verify time away from social apps.
 - **Tab-Aware Break Shield:** Appears cleanly over the Reels/Shorts player area while keeping Instagram & YouTube's bottom navigation tabs visible and tappable—switching to Home, DMs, Search, or Subscriptions hides it immediately.
 - **Rotating Cute Messages & Alternatives:** Cycles through 8 caring prompts with *"Try This Instead"* suggestions (or your own custom **My Break Idea**).
 - **10-Second Guided Breathing + Strict Mode:** Interactive inhale/hold/exhale breathing animation synced with CuteBot; enable **Strict Mode** to lock *Snooze 5 min* until the 10-second breath completes.
@@ -29,8 +31,8 @@ Short-form feeds are designed to keep you swiping on autopilot. **ScrollBuddy** 
 
 ### Analytics, Streaks & Home Screen Widget
 - **Mindful Streak** and real-time **Watch Time** on the aurora gradient dashboard.
-- **7-Day History & Trends:** Stacked Reels-vs-Shorts bar chart with a dashed daily-limit line, Peak Scroll Hour, Estimated Time Saved, and 1-tap **Export CSV**.
-- **Home Screen Widget:** Live counts and limit progress right on your Android launcher.
+- **History & Trends:** Switch between 7-, 14- and 30-day charts. Scroll horizontally and tap a day for counts, watch time and limit status. Compare averages and the previous week in the KPI grid. CSV export includes the latest 30 stored days. Calendar averages treat missing days as zero.
+- **Milestones and Widget:** Badges use recorded consecutive under-limit days. Missing dates break streaks. The widget shows mood, streak, counts and limit progress.
 
 ---
 
@@ -89,6 +91,13 @@ app/src/main/java/com/scrollbuddy/app/
 ---
 
 ## Building From Source
+
+### Device QA
+
+- Change styles and accessories in Bot Studio, try mood previews and double-tap reactions, then restart the app to check persistence.
+- Enable accessibility and overlay permissions. Drag the island, switch tabs, reopen the apps, and check its saved position. Test Focus-Breaker cues, eye breaks and snooze in Reels and Shorts.
+- Reach a small daily limit, test breathing and Strict Mode, and start each timed break. Turn the screen off during animation and confirm it stops.
+- Tap chart days, share CSV, and resize the widget in light and dark themes. Verify existing history survives an app upgrade.
 
 Requires **JDK 25** (or JDK 17+) and **Android SDK 34** with **Build-Tools 36.0.0**.
 

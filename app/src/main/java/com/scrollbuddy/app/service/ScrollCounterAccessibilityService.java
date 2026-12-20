@@ -37,16 +37,16 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
 
     public static final String PACKAGE_INSTAGRAM = "com.instagram.android";
     public static final String PACKAGE_YOUTUBE = "com.google.android.youtube";
-    private static final String PACKAGE_SYSTEM_UI = "com.android.systemui";
 
     private static final String DEBUG_TAG = "ScrollBuddyDebug";
-    private static final long COOLDOWN_MS = 1200L;
+    private static final long COOLDOWN_MS = 750L;
+    private static final long CONTENT_RECONCILE_THROTTLE_MS = 220L;
     private static final long FOREGROUND_CHECK_INTERVAL_MS = 1500L;
     private static final long DEBUG_LOG_COOLDOWN_MS = 500L;
+    private static final int MIN_VERTICAL_SCROLL_DELTA_PX = 35;
     private static final int MAX_TRAVERSAL_NODES = 300;
     private static final int MAX_DEBUG_NODES = 160;
     private static final int MAX_TRAVERSAL_DEPTH = 24;
-    private static final int MIN_VERTICAL_SCROLL_DELTA_PX = 35;
 
     // Strict full-screen Instagram Reels viewer container IDs (excludes inline feed clips_video_container)
     private static final List<String> INSTAGRAM_REELS_VIEWER_IDS = Arrays.asList(
@@ -73,7 +73,17 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             "profile_tab"
     );
 
-    // YouTube Shorts player / overlay ID substrings (matched only when Home/Watch feeds are absent)
+    // Full-screen YouTube Shorts player containers
+    private static final List<String> YOUTUBE_SHORTS_PLAYER_IDS = Arrays.asList(
+            "reel_recycler",
+            "reel_player_page_container",
+            "reel_watch_player",
+            "reel_player_view_container",
+            "shorts_player",
+            "shorts_video_view"
+    );
+
+    // Additional YouTube Shorts player overlay / keyword substrings (only checked after rejecting Home/Search/Regular Video)
     private static final List<String> YOUTUBE_SHORTS_ID_KEYWORDS = Arrays.asList(
             "reel_recycler",
             "reel_player_page_container",
@@ -131,6 +141,9 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
     private int lastInstagramIndex = -1;
     private int lastYoutubeIndex = -1;
     private String lastYoutubeSignature = "";
+    private long lastContentReconcileTime = 0L;
+
+
 
     private long lastDebugLogTime = 0L;
     private long lastShieldTriggerTime = 0L;
@@ -139,6 +152,11 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
     private long shortFormTickMs = 0L;
     private boolean isInShortFormSession = false;
     private boolean isTargetAppForeground = false;
+    private boolean pillVisible;
+    private String activeShortPackage = "";
+    private final com.scrollbuddy.app.utils.ShortPageTracker youtubeTracker = new com.scrollbuddy.app.utils.ShortPageTracker();
+    private final Runnable settleYoutube = () -> settleYoutubePage();
+    private final Runnable recheckWindow = () -> reconcileWindow(getRootInActiveWindow());
     private boolean isShieldCurrentlyShown = false;
     private volatile int cachedTodayTotal = 0;
     private volatile int cachedIgCount = 0;
@@ -147,54 +165,107 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
     private final Deque<Long> recentScrollTimestamps = new ArrayDeque<>();
 
     private final Runnable foregroundWatcher = new Runnable() {
-        @Override
-        public void run() {
-            if (!isTargetAppForeground) {
-                return;
-            }
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            String activePkg = null;
-            if (root != null && root.getPackageName() != null) {
-                activePkg = root.getPackageName().toString();
-            }
-
-            if (PACKAGE_INSTAGRAM.equals(activePkg)
-                    || PACKAGE_YOUTUBE.equals(activePkg)
-                    || PACKAGE_SYSTEM_UI.equals(activePkg)
-                    || getPackageName().equals(activePkg)) {
-                boolean shieldOpen = FloatingOverlayService.isShieldVisible;
-                if (root != null
-                        && (PACKAGE_INSTAGRAM.equals(activePkg) || PACKAGE_YOUTUBE.equals(activePkg))) {
-                    boolean isIg = PACKAGE_INSTAGRAM.equals(activePkg);
-                    if (shieldOpen) {
-                        // While shield covers the video area, ONLY hide if user switched to a non-short-form tab
-                        if (hasUserSwitchedAwayFromShortForm(isIg, root)) {
-                            isShieldCurrentlyShown = false;
-                            FloatingOverlayService.hideLimitShield(ScrollCounterAccessibilityService.this);
-                        }
-                    } else {
-                        boolean inShortForm = isIg
-                                ? isInsideInstagramReels(root)
-                                : isInsideYoutubeShorts(root);
-                        updateWatchTimeSession(inShortForm);
-                        if (inShortForm) {
-                            syncLimitShieldForCurrentTab(isIg, root);
-                        }
-                    }
-                }
-                mainHandler.postDelayed(this, FOREGROUND_CHECK_INTERVAL_MS);
-            } else {
-                updateWatchTimeSession(false);
-                isTargetAppForeground = false;
-                isShieldCurrentlyShown = false;
-                lastInstagramIndex = -1;
-                lastYoutubeIndex = -1;
-                lastYoutubeSignature = "";
-                FloatingOverlayService.notifyTargetAppActive(
-                        ScrollCounterAccessibilityService.this, false);
-            }
+        @Override public void run() {
+            if (mainHandler == null) return;
+            reconcileWindow(getRootInActiveWindow());
+            if (isTargetAppForeground) mainHandler.postDelayed(this, FOREGROUND_CHECK_INTERVAL_MS);
         }
     };
+
+    private void setPillVisible(boolean visible) {
+        if (pillVisible == visible) return;
+        pillVisible = visible;
+        FloatingOverlayService.notifyTargetAppActive(this, visible);
+    }
+
+    private void reconcileWindow(AccessibilityNodeInfo root) {
+        String pkg = root != null && root.getPackageName() != null ? root.getPackageName().toString() : "";
+        if (com.scrollbuddy.app.utils.MindfulLogic.isTransientOverlayPackage(pkg, getPackageName())) {
+            // Never tear down the Limit Shield or active Reels/Shorts session for SystemUI or our own overlay.
+            return;
+        }
+        boolean ig = PACKAGE_INSTAGRAM.equals(pkg);
+        boolean yt = PACKAGE_YOUTUBE.equals(pkg);
+
+        if (!ig && !yt) {
+            // Switched to a real non-target app (Launcher, Chrome, WhatsApp, etc.)
+            isTargetAppForeground = false;
+            if (!activeShortPackage.isEmpty()) {
+                activeShortPackage = "";
+                FloatingOverlayService.setShortSession(this, false);
+            }
+            lastInstagramIndex = -1;
+            lastYoutubeIndex = -1;
+            lastYoutubeSignature = "";
+            youtubeTracker.reset();
+            if (mainHandler != null) mainHandler.removeCallbacks(settleYoutube);
+            updateWatchTimeSession(false);
+            setPillVisible(false);
+            if (isShieldCurrentlyShown || FloatingOverlayService.isShieldVisible) {
+                isShieldCurrentlyShown = false;
+                FloatingOverlayService.hideLimitShield(this);
+            }
+            return;
+        }
+
+        isTargetAppForeground = true;
+
+        // While the Limit Shield is covering the video player on IG/YT, never dismiss it just because
+        // the occluded video nodes aren't visible — only dismiss if the user explicitly switched tabs.
+        if (FloatingOverlayService.isShieldVisible) {
+            boolean switchedAway = hasUserSwitchedAwayFromShortForm(ig, root);
+            if (!com.scrollbuddy.app.utils.MindfulLogic.shouldKeepLimitShieldVisible(true, switchedAway)) {
+                isShieldCurrentlyShown = false;
+                FloatingOverlayService.hideLimitShield(this);
+                activeShortPackage = "";
+                FloatingOverlayService.setShortSession(this, false);
+                lastInstagramIndex = -1;
+                lastYoutubeIndex = -1;
+                youtubeTracker.reset();
+                updateWatchTimeSession(false);
+                setPillVisible(false);
+            } else {
+                activeShortPackage = pkg;
+                setPillVisible(false);
+            }
+            return;
+        }
+
+        isShieldCurrentlyShown = false;
+        boolean shortForm = (ig && isInsideInstagramReels(root)) || (yt && isInsideYoutubeShorts(root));
+        boolean changed = !activeShortPackage.equals(shortForm ? pkg : "");
+        if (changed) {
+            activeShortPackage = shortForm ? pkg : "";
+            if (prefsHelper != null && prefsHelper.isFloatingOverlayEnabled()) {
+                FloatingOverlayService.setShortSession(this, shortForm);
+            }
+            lastInstagramIndex = -1;
+            lastYoutubeIndex = -1;
+            lastYoutubeSignature = "";
+            youtubeTracker.reset();
+            if (mainHandler != null) mainHandler.removeCallbacks(settleYoutube);
+        }
+
+        boolean showPill = com.scrollbuddy.app.utils.MindfulLogic.shouldShowDynamicIsland(
+                shortForm,
+                prefsHelper != null && prefsHelper.isFloatingOverlayEnabled(),
+                PermissionHelper.canDrawOverlays(this),
+                false
+        );
+        setPillVisible(showPill);
+        updateWatchTimeSession(shortForm);
+
+        if (shortForm) {
+            syncLimitShieldForCurrentTab(ig, root, true);
+            if (FloatingOverlayService.isShieldVisible || isShieldCurrentlyShown) {
+                setPillVisible(false);
+            } else if (yt && changed) {
+                observeYoutubePage(root);
+            }
+        } else {
+            isShieldCurrentlyShown = false;
+        }
+    }
 
     @Override
     protected void onServiceConnected() {
@@ -219,9 +290,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null || event.getPackageName() == null) {
-            return;
-        }
+        if (event == null) return;
 
         if (prefsHelper == null) {
             prefsHelper = new PrefsHelper(this);
@@ -233,105 +302,82 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             mainHandler = new Handler(Looper.getMainLooper());
         }
 
-        String packageName = event.getPackageName().toString();
+        String packageName = event.getPackageName() == null ? "" : event.getPackageName().toString();
+        // Ignore events originating from our own overlays or SystemUI so they never flicker the shield or pill.
+        if (com.scrollbuddy.app.utils.MindfulLogic.isTransientOverlayPackage(packageName, getPackageName())) {
+            return;
+        }
+
         boolean isInstagram = PACKAGE_INSTAGRAM.equals(packageName);
         boolean isYoutube = PACKAGE_YOUTUBE.equals(packageName);
-
-        if (!isInstagram && !isYoutube) {
-            return;
-        }
-
         int eventType = event.getEventType();
-        if (eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED
-                && eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                && eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) {
-            return;
-        }
-
-        markTargetAppForeground();
+        boolean windowEvent = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                || eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED;
+        if (!isInstagram && !isYoutube && !windowEvent) return;
 
         AccessibilityNodeInfo rootNode = getRootInActiveWindow();
+        if (!isInstagram && !isYoutube) {
+            // Only dismiss when the active window is genuinely another non-target app.
+            if (rootNode != null && rootNode.getPackageName() != null) {
+                reconcileWindow(rootNode);
+            }
+            mainHandler.removeCallbacks(recheckWindow);
+            mainHandler.postDelayed(recheckWindow, 180L);
+            return;
+        }
+
+        // Fast-path tab clicks for zero-latency shield show/hide
+        if (eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            if (FloatingOverlayService.isShieldVisible && isClickOnNonShortFormTab(isInstagram, event)) {
+                isShieldCurrentlyShown = false;
+                FloatingOverlayService.hideLimitShield(this);
+                activeShortPackage = "";
+                FloatingOverlayService.setShortSession(this, false);
+                setPillVisible(false);
+                updateWatchTimeSession(false);
+            } else if (!FloatingOverlayService.isShieldVisible && isClickOnShortFormTab(isInstagram, event)) {
+                triggerShieldImmediatelyIfBlocked(isInstagram);
+            }
+            mainHandler.removeCallbacks(recheckWindow);
+            mainHandler.postDelayed(recheckWindow, 140L);
+        }
+
+        long nowMs = SystemClock.elapsedRealtime();
+        boolean isScrollEvent = eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED;
+        boolean shouldReconcile = windowEvent
+                || eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
+                || (isScrollEvent && !activeShortPackage.equals(packageName))
+                || (nowMs - lastContentReconcileTime >= CONTENT_RECONCILE_THROTTLE_MS);
+        if (shouldReconcile) {
+            lastContentReconcileTime = nowMs;
+            reconcileWindow(rootNode);
+        }
+        if (windowEvent) {
+            mainHandler.removeCallbacks(recheckWindow);
+            mainHandler.postDelayed(recheckWindow, 180L);
+        }
+        mainHandler.removeCallbacks(foregroundWatcher);
+        if (isTargetAppForeground) mainHandler.postDelayed(foregroundWatcher, FOREGROUND_CHECK_INTERVAL_MS);
+
+        if (rootNode == null || rootNode.getPackageName() == null
+                || !packageName.contentEquals(rootNode.getPackageName())) return;
         if (prefsHelper.isDebugModeEnabled() && eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) {
             logDebugViewIds(packageName, event, rootNode);
         }
 
-        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                || eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
-            if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                if (isInstagram) {
-                    lastInstagramIndex = -1;
-                } else {
-                    lastYoutubeIndex = -1;
-                    lastYoutubeSignature = "";
-                }
-            }
-            if (eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
-                if (FloatingOverlayService.isShieldVisible
-                        && isClickOnNonShortFormTab(isInstagram, event)) {
-                    isShieldCurrentlyShown = false;
-                    FloatingOverlayService.hideLimitShield(this);
-                    return;
-                }
-                if (!FloatingOverlayService.isShieldVisible
-                        && isClickOnShortFormTab(isInstagram, event)) {
-                    triggerShieldImmediatelyIfBlocked(isInstagram);
-                    return;
-                }
-            }
-            if (rootNode != null) {
-                syncLimitShieldForCurrentTab(isInstagram, rootNode);
-            }
-            Runnable recheck = () -> {
-                AccessibilityNodeInfo delayedRoot = getRootInActiveWindow();
-                if (delayedRoot != null && delayedRoot.getPackageName() != null) {
-                    String pkg = delayedRoot.getPackageName().toString();
-                    if (PACKAGE_INSTAGRAM.equals(pkg)) {
-                        syncLimitShieldForCurrentTab(true, delayedRoot);
-                    } else if (PACKAGE_YOUTUBE.equals(pkg)) {
-                        syncLimitShieldForCurrentTab(false, delayedRoot);
-                    }
-                }
-            };
-            mainHandler.postDelayed(recheck, 180L);
-            mainHandler.postDelayed(recheck, 500L);
-            return;
-        }
+        if (!activeShortPackage.equals(packageName)) return;
+        if (FloatingOverlayService.isShieldVisible) return;
 
-        if (rootNode == null) {
-            return;
+        if (isYoutube && (isScrollEvent
+                || eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                || eventType == AccessibilityEvent.TYPE_VIEW_SELECTED)) {
+            observeYoutubePage(rootNode);
         }
-
-        if (isIgnoredScrollEvent(event)) {
-            return;
-        }
-
-        if (isInstagram) {
-            if (isInsideInstagramReels(rootNode)) {
-                syncLimitShieldForCurrentTab(true, rootNode);
-                if (isValidInstagramScrollSource(event)) {
-                    handleInstagramScroll(event);
-                }
-            } else {
-                lastInstagramIndex = -1;
-                if (isShieldCurrentlyShown) {
-                    isShieldCurrentlyShown = false;
-                    FloatingOverlayService.hideLimitShield(this);
-                }
-            }
-        } else {
-            if (isInsideYoutubeShorts(rootNode)) {
-                syncLimitShieldForCurrentTab(false, rootNode);
-                if (isValidYoutubeScrollSource(event)) {
-                    handleYoutubeScroll(event, rootNode);
-                }
-            } else {
-                lastYoutubeIndex = -1;
-                lastYoutubeSignature = "";
-                if (isShieldCurrentlyShown) {
-                    isShieldCurrentlyShown = false;
-                    FloatingOverlayService.hideLimitShield(this);
-                }
-            }
+        if (!isScrollEvent || isIgnoredScrollEvent(event, isYoutube)) return;
+        if (isInstagram && isValidInstagramScrollSource(event)) {
+            handleInstagramScroll(event);
+        } else if (isYoutube && isValidYoutubeScrollSource(event)) {
+            handleYoutubeScroll(event, rootNode);
         }
     }
 
@@ -353,6 +399,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             lastInstagramIndex = -1;
             lastYoutubeIndex = -1;
             lastYoutubeSignature = "";
+            youtubeTracker.reset();
             if (isShieldCurrentlyShown) {
                 isShieldCurrentlyShown = false;
                 FloatingOverlayService.hideLimitShield(this);
@@ -427,6 +474,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         if (prefsHelper.isFocusOrBedtimeActiveNow()) {
             lastShieldTriggerTime = SystemClock.elapsedRealtime();
             isShieldCurrentlyShown = true;
+            setPillVisible(false);
             vibratePattern();
             FloatingOverlayService.showLimitShield(this, cachedTodayTotal, prefsHelper.getDailyLimit(), true);
             return;
@@ -435,6 +483,10 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             return;
         }
         String today = AppDatabase.getTodayDateString();
+        if (!today.equals(cachedDate)) {
+            refreshCachedTodayCount();
+            return;
+        }
         int combinedLimit = prefsHelper.getDailyLimit();
         int appLimit = isInstagram ? prefsHelper.getInstagramLimit() : prefsHelper.getYoutubeLimit();
         int appCount = isInstagram ? cachedIgCount : cachedYtCount;
@@ -448,6 +500,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         if (hitTime || hitApp || hitCombined) {
             lastShieldTriggerTime = SystemClock.elapsedRealtime();
             isShieldCurrentlyShown = true;
+            setPillVisible(false);
             vibratePattern();
             int displayCount = hitApp ? appCount : cachedTodayTotal;
             int displayLimit = hitApp ? appLimit : combinedLimit;
@@ -512,7 +565,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             return false;
         }
         visitedCount[0]++;
-        if (node.isSelected()) {
+        if (node.isVisibleToUser() && node.isSelected()) {
             CharSequence desc = node.getContentDescription();
             if (desc != null) {
                 String d = desc.toString().trim().toLowerCase(Locale.US);
@@ -532,7 +585,11 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         return false;
     }
 
-    private void syncLimitShieldForCurrentTab(boolean isInstagram, AccessibilityNodeInfo rootNode) {
+    private void syncLimitShieldForCurrentTab(
+            boolean isInstagram,
+            AccessibilityNodeInfo rootNode,
+            boolean alreadyVerifiedInShortForm
+    ) {
         syncResetVersionIfNeeded();
         if (prefsHelper == null || !PermissionHelper.canDrawOverlays(this)) {
             if (FloatingOverlayService.isShieldVisible || isShieldCurrentlyShown) {
@@ -552,16 +609,9 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             return;
         }
 
-        boolean inShortForm = isInstagram
+        boolean inShortForm = alreadyVerifiedInShortForm || (isInstagram
                 ? isInsideInstagramReels(rootNode)
-                : isInsideYoutubeShorts(rootNode);
-
-        updateWatchTimeSession(inShortForm);
-
-        // Optional: show top pill ONLY when inside Reels/Shorts
-        if (prefsHelper.isFloatingOverlayEnabled() && prefsHelper.isPillOnlyInShortForm()) {
-            FloatingOverlayService.notifyTargetAppActive(this, inShortForm);
-        }
+                : isInsideYoutubeShorts(rootNode));
 
         if (!inShortForm) {
             isShieldCurrentlyShown = false;
@@ -617,26 +667,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         }
     }
 
-    private void markTargetAppForeground() {
-        if (!prefsHelper.isFloatingOverlayEnabled() || !PermissionHelper.canDrawOverlays(this)) {
-            if (isTargetAppForeground) {
-                isTargetAppForeground = false;
-                mainHandler.removeCallbacks(foregroundWatcher);
-            }
-            return;
-        }
-
-        if (!isTargetAppForeground) {
-            isTargetAppForeground = true;
-            if (!prefsHelper.isPillOnlyInShortForm()) {
-                FloatingOverlayService.notifyTargetAppActive(this, true);
-            }
-        }
-        mainHandler.removeCallbacks(foregroundWatcher);
-        mainHandler.postDelayed(foregroundWatcher, FOREGROUND_CHECK_INTERVAL_MS);
-    }
-
-    private boolean isIgnoredScrollEvent(AccessibilityEvent event) {
+    private boolean isIgnoredScrollEvent(AccessibilityEvent event, boolean isYoutube) {
         // Ignore predominantly horizontal swipes (carousels, stories, Home <-> DM swipe)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             int dx = Math.abs(event.getScrollDeltaX());
@@ -651,6 +682,10 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             String sourceId = source.getViewIdResourceName();
             if (sourceId != null) {
                 String lowerId = sourceId.toLowerCase(Locale.US);
+                // Never exclude an explicit Reels/Shorts pager even if its ID also contains "feed"
+                if (isYoutube && (lowerId.contains("reel") || lowerId.contains("shorts"))) {
+                    return false;
+                }
                 for (String excluded : EXCLUDED_SCROLL_SOURCE_KEYWORDS) {
                     if (lowerId.contains(excluded)) {
                         return true;
@@ -705,17 +740,15 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         if (source == null) {
             return true;
         }
-
         String sourceId = source.getViewIdResourceName();
         if (sourceId != null) {
-            String lowerId = sourceId.toLowerCase(Locale.US);
+            String lower = sourceId.toLowerCase(Locale.US);
             for (String keyword : YOUTUBE_SHORTS_ID_KEYWORDS) {
-                if (lowerId.contains(keyword)) {
+                if (lower.contains(keyword)) {
                     return isNodeFullscreen(source, 0.75f, 0.55f);
                 }
             }
         }
-
         return isNodeFullscreen(source, 0.75f, 0.55f);
     }
 
@@ -731,37 +764,44 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         return bounds.width() >= minWidth && bounds.height() >= minHeight;
     }
 
-    private boolean isInsideInstagramReels(AccessibilityNodeInfo rootNode) {
-        if (hasAnyVisibleViewId(rootNode, PACKAGE_INSTAGRAM, INSTAGRAM_HOME_INDICATOR_IDS, false)) {
+    private boolean isInsideInstagramReels(AccessibilityNodeInfo root) {
+        if (root == null
+                || isAnyTabSelected(root, PACKAGE_INSTAGRAM, INSTAGRAM_NON_REELS_TABS)
+                || hasAnyVisibleViewId(root, PACKAGE_INSTAGRAM, INSTAGRAM_HOME_INDICATOR_IDS, false)) {
             return false;
         }
-
-        if (hasAnyVisibleViewId(rootNode, PACKAGE_INSTAGRAM, INSTAGRAM_REELS_VIEWER_IDS, true)) {
+        // Strict full-screen Reels viewer works whether opened from the Reels tab, Feed, Explore, or DM.
+        if (hasAnyVisibleViewId(root, PACKAGE_INSTAGRAM, INSTAGRAM_REELS_VIEWER_IDS, true)) {
             return true;
         }
-
-        if (isAnyTabSelected(rootNode, PACKAGE_INSTAGRAM, INSTAGRAM_NON_REELS_TABS)) {
-            return false;
-        }
-
-        return isTabSelected(rootNode, PACKAGE_INSTAGRAM, "clips_tab")
-                && hasFullscreenViewPager2(rootNode);
+        return isShortTabSelected(root, true, 0, new int[]{0}) && hasFullscreenViewPager2(root);
     }
 
-    private boolean isInsideYoutubeShorts(AccessibilityNodeInfo rootNode) {
-        // 1. Reject YouTube Home / Search / Subscriptions feed or regular video player
-        if (hasAnyVisibleViewId(rootNode, PACKAGE_YOUTUBE, YOUTUBE_NON_SHORTS_IDS, false)) {
+    private boolean isInsideYoutubeShorts(AccessibilityNodeInfo root) {
+        if (root == null) return false;
+        // 1. Reject regular YouTube video player immediately
+        if (hasAnyVisibleViewId(root, PACKAGE_YOUTUBE,
+                Arrays.asList("watch_while_time_bar_view", "player_control_play_pause_replay_button"), false)) {
             return false;
         }
-
-        // 2. Check for any visible YouTube Shorts player/overlay ID keyword in the tree
-        if (containsAnyIdKeywordInTree(rootNode, YOUTUBE_SHORTS_ID_KEYWORDS, 0, new int[]{0})) {
+        // 2. Full-screen Shorts player is positive proof (even if opened from Home/Search)
+        if (hasAnyVisibleViewId(root, PACKAGE_YOUTUBE, YOUTUBE_SHORTS_PLAYER_IDS, true)) {
             return true;
         }
-
-        // 3. Fallback for newer YouTube builds with obfuscated IDs:
-        //    Shorts bottom tab is selected OR Shorts-specific "Remix" action is visible
-        return hasYoutubeShortsAccessibilityMarkers(rootNode, 0, new int[]{0});
+        // 3. Reject if a visible non-Shorts bottom tab is selected or Search/Watch feed is shown
+        if (isYoutubeNonShortsTabSelected(root, 0, new int[]{0})) {
+            return false;
+        }
+        if (isShortTabSelected(root, false, 0, new int[]{0})) {
+            return true;
+        }
+        if (hasAnyVisibleViewId(root, PACKAGE_YOUTUBE, Arrays.asList("results", "watch_list"), false)) {
+            return false;
+        }
+        if (containsAnyIdKeywordInTree(root, YOUTUBE_SHORTS_ID_KEYWORDS, 0, new int[]{0})) {
+            return true;
+        }
+        return hasYoutubeShortsAccessibilityMarkers(root, 0, new int[]{0});
     }
 
     private boolean containsAnyIdKeywordInTree(
@@ -788,10 +828,8 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         int childCount = node.getChildCount();
         for (int i = 0; i < childCount; i++) {
             AccessibilityNodeInfo child = node.getChild(i);
-            if (child != null) {
-                if (containsAnyIdKeywordInTree(child, keywords, depth + 1, visitedCount)) {
-                    return true;
-                }
+            if (child != null && containsAnyIdKeywordInTree(child, keywords, depth + 1, visitedCount)) {
+                return true;
             }
         }
         return false;
@@ -822,11 +860,49 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         int childCount = node.getChildCount();
         for (int i = 0; i < childCount; i++) {
             AccessibilityNodeInfo child = node.getChild(i);
-            if (child != null) {
-                if (hasYoutubeShortsAccessibilityMarkers(child, depth + 1, visitedCount)) {
-                    return true;
-                }
+            if (child != null && hasYoutubeShortsAccessibilityMarkers(child, depth + 1, visitedCount)) {
+                return true;
             }
+        }
+        return false;
+    }
+
+    private boolean isShortTabSelected(AccessibilityNodeInfo node, boolean instagram, int depth, int[] visited) {
+        if (depth == 0 && (instagram
+                ? isTabSelected(node, PACKAGE_INSTAGRAM, "clips_tab")
+                : isTabSelected(node, PACKAGE_YOUTUBE, "shorts_tab")
+                    || isTabSelected(node, PACKAGE_YOUTUBE, "reel_tab"))) return true;
+        if (depth == 0 && !instagram) {
+            List<AccessibilityNodeInfo> tabs = node.findAccessibilityNodeInfosByViewId(
+                    PACKAGE_YOUTUBE + ":id/pivot_bar_item");
+            if (tabs != null) for (AccessibilityNodeInfo tab : tabs) {
+                if (tab != null && tab.isVisibleToUser() && tab.isSelected()
+                        && hasShortTabLabel(tab, false, 0)) return true;
+            }
+        }
+        if (node == null || depth > MAX_TRAVERSAL_DEPTH || visited[0]++ >= MAX_TRAVERSAL_NODES) return false;
+        if (node.isVisibleToUser() && node.isSelected()) {
+            String id = node.getViewIdResourceName();
+            CharSequence description = node.getContentDescription();
+            String label = description == null ? "" : description.toString().trim().toLowerCase(Locale.US);
+            if (instagram ? (id != null && id.endsWith(":id/clips_tab")) || label.equals("reels") || label.startsWith("reels,")
+                    : (id != null && (id.endsWith(":id/shorts_tab") || id.endsWith(":id/reel_tab")))
+                    || label.equals("shorts") || label.startsWith("shorts,")) return true;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            if (isShortTabSelected(node.getChild(i), instagram, depth + 1, visited)) return true;
+        }
+        return false;
+    }
+
+    private boolean hasShortTabLabel(AccessibilityNodeInfo node, boolean instagram, int depth) {
+        if (node == null || depth > 2) return false;
+        CharSequence desc = node.getContentDescription();
+        String label = desc == null ? "" : desc.toString().trim().toLowerCase(Locale.US);
+        String expected = instagram ? "reels" : "shorts";
+        if (label.equals(expected) || label.startsWith(expected + ",")) return true;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            if (hasShortTabLabel(node.getChild(i), instagram, depth + 1)) return true;
         }
         return false;
     }
@@ -1030,6 +1106,128 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         });
     }
 
+    private static final List<String> YOUTUBE_TITLE_IDS = Arrays.asList(
+            "reel_player_title", "reel_video_title", "shorts_video_title", "shorts_title", "reel_title", "video_title");
+
+    private void observeYoutubePage(AccessibilityNodeInfo root) {
+        String identity = extractYoutubePageIdentity(root);
+        if (youtubeTracker.observe(identity, SystemClock.elapsedRealtime())) recordYoutubePage();
+        mainHandler.removeCallbacks(settleYoutube);
+        if (youtubeTracker.hasPending()) {
+            mainHandler.postDelayed(settleYoutube, youtubeTracker.remaining(SystemClock.elapsedRealtime()));
+        }
+    }
+
+    private void settleYoutubePage() {
+        if (!PACKAGE_YOUTUBE.equals(activeShortPackage)) return;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null
+                || !PACKAGE_YOUTUBE.contentEquals(root.getPackageName()) || !isInsideYoutubeShorts(root)) {
+            reconcileWindow(root);
+            return;
+        }
+        observeYoutubePage(root);
+    }
+
+    // Only the centered video's title is used. Likes, comments, captions and other changing
+    // UI text cannot create a page transition. Some YouTube versions expose no stable title.
+    private String extractYoutubePageIdentity(AccessibilityNodeInfo root) {
+        String best = "";
+        int bestDistance = Integer.MAX_VALUE;
+        int titleY = (int) (getResources().getDisplayMetrics().heightPixels * .78f);
+        Rect bounds = new Rect();
+        for (String id : YOUTUBE_TITLE_IDS) {
+            List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByViewId(PACKAGE_YOUTUBE + ":id/" + id);
+            if (nodes == null) continue;
+            for (AccessibilityNodeInfo node : nodes) {
+                if (node == null || !node.isVisibleToUser()) continue;
+                node.getBoundsInScreen(bounds);
+                if (bounds.isEmpty() || bounds.bottom <= 0
+                        || bounds.top >= getResources().getDisplayMetrics().heightPixels) continue;
+                CharSequence text = node.getText();
+                if (text == null || text.length() == 0) text = node.getContentDescription();
+                if (text == null) continue;
+                String title = text.toString().trim();
+                int distance = Math.abs(bounds.centerY() - titleY);
+                if (!title.isEmpty() && distance < bestDistance) {
+                    best = title;
+                    bestDistance = distance;
+                }
+            }
+        }
+        if (!best.isEmpty()) {
+            return best;
+        }
+        // Fallback for modern Litho/Compose YouTube builds where legacy XML title IDs are absent:
+        // collect stable lower-screen creator handle (@...) and title text while ignoring counters/buttons.
+        return extractYoutubeStableLowerText(root);
+    }
+
+    private String extractYoutubeStableLowerText(AccessibilityNodeInfo root) {
+        if (root == null) return "";
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int minY = (int) (screenH * 0.52f);
+        int maxY = (int) (screenH * 0.92f);
+        StringBuilder sb = new StringBuilder();
+        collectYoutubeLowerIdentity(root, minY, maxY, new Rect(), sb, 0, new int[]{0});
+        return sb.toString();
+    }
+
+    private void collectYoutubeLowerIdentity(
+            AccessibilityNodeInfo node,
+            int minY,
+            int maxY,
+            Rect bounds,
+            StringBuilder out,
+            int depth,
+            int[] visited
+    ) {
+        if (node == null || depth > 18 || visited[0]++ >= 180 || out.length() >= 100) return;
+        if (node.isVisibleToUser()) {
+            CharSequence cs = node.getText();
+            if (cs != null && cs.length() >= 3) {
+                String t = cs.toString().trim();
+                if (isStableYoutubeIdentityText(t)) {
+                    node.getBoundsInScreen(bounds);
+                    int cy = bounds.centerY();
+                    if (!bounds.isEmpty() && cy >= minY && cy <= maxY) {
+                        out.append(t).append('|');
+                    }
+                }
+            }
+        }
+        int childCount = node.getChildCount();
+        for (int i = 0; i < childCount && out.length() < 100; i++) {
+            collectYoutubeLowerIdentity(node.getChild(i), minY, maxY, bounds, out, depth + 1, visited);
+        }
+    }
+
+    private static boolean isStableYoutubeIdentityText(String text) {
+        if (text == null || text.length() < 3) return false;
+        String lower = text.toLowerCase(Locale.US);
+        if (lower.equals("shorts") || lower.equals("subscribe") || lower.equals("subscribed")
+                || lower.equals("like") || lower.equals("dislike") || lower.equals("comment")
+                || lower.equals("comments") || lower.equals("share") || lower.equals("remix")
+                || lower.equals("home") || lower.equals("subscriptions") || lower.equals("you")
+                || lower.equals("library") || lower.equals("search") || lower.equals("live")) {
+            return false;
+        }
+        // Skip purely numeric / compact counters like "12K", "4.2M", "345", "0:15"
+        boolean hasLetter = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (Character.isLetter(c)) {
+                // Ignore trailing K/M/B unit if everything before it is digits/punctuation
+                if (i == text.length() - 1 && (c == 'K' || c == 'k' || c == 'M' || c == 'm' || c == 'B' || c == 'b')) {
+                    continue;
+                }
+                hasLetter = true;
+                break;
+            }
+        }
+        return hasLetter;
+    }
+
     private void handleYoutubeScroll(AccessibilityEvent event, AccessibilityNodeInfo rootNode) {
         long now = SystemClock.elapsedRealtime();
         if (now - lastYoutubeCountTime < COOLDOWN_MS) {
@@ -1063,7 +1261,6 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
                 && !currentSignature.equals(lastYoutubeSignature);
 
         if (!indexChanged && !realVerticalSwipe && !contentChanged) {
-            // Initialize baseline on first settle event without counting
             if (lastYoutubeIndex == -1 && fromIndex >= 0) {
                 lastYoutubeIndex = toIndex;
             }
@@ -1079,10 +1276,8 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             lastYoutubeSignature = currentSignature;
         }
 
-        String today = AppDatabase.getTodayDateString();
         if (prefsHelper.isDebugModeEnabled()) {
-            Log.d(DEBUG_TAG, "Counted YouTube Short scroll (" + today
-                    + ") idx=" + lastYoutubeIndex
+            Log.d(DEBUG_TAG, "Counted YouTube Short scroll idx=" + lastYoutubeIndex
                     + " from=" + fromIndex
                     + " to=" + toIndex
                     + " dy=" + dy
@@ -1090,12 +1285,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
                     + " realSwipe=" + realVerticalSwipe
                     + " contentChanged=" + contentChanged);
         }
-
-        AppDatabase.databaseWriteExecutor.execute(() -> {
-            dailyCountDao.incrementYoutube(today);
-            prefsHelper.recordHourlyScroll();
-            checkDailyLimitAndNotify(today, false);
-        });
+        recordYoutubePageInternal();
     }
 
     private String extractYoutubeShortSignature(AccessibilityNodeInfo rootNode) {
@@ -1139,6 +1329,24 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         }
     }
 
+    private void recordYoutubePage() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastYoutubeCountTime < COOLDOWN_MS) {
+            return;
+        }
+        lastYoutubeCountTime = now;
+        recordYoutubePageInternal();
+    }
+
+    private void recordYoutubePageInternal() {
+        String today = AppDatabase.getTodayDateString();
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            dailyCountDao.incrementYoutube(today);
+            prefsHelper.recordHourlyScroll();
+            checkDailyLimitAndNotify(today, false);
+        });
+    }
+
     private void checkDailyLimitAndNotify(String today, boolean isInstagram) {
         DailyCount updated = dailyCountDao.getTodayCountSync(today);
         if (updated == null) {
@@ -1153,10 +1361,10 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
 
         ScrollBuddyWidgetProvider.requestUpdate(getApplicationContext());
 
-        // Track rapid scrolling (4+ scrolls within 14 seconds)
+        // Track rapid scrolling within the burst window.
         long now = SystemClock.elapsedRealtime();
         recentScrollTimestamps.addLast(now);
-        while (!recentScrollTimestamps.isEmpty() && now - recentScrollTimestamps.peekFirst() > 14_000L) {
+        while (!recentScrollTimestamps.isEmpty() && now - recentScrollTimestamps.peekFirst() > 8_000L) {
             recentScrollTimestamps.removeFirst();
         }
 
@@ -1175,13 +1383,13 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             vibrateTick();
             mainHandler.post(() -> FloatingOverlayService.showMicroBubble(
                     getApplicationContext(), "only 5 scrolls left"));
-        } else if (recentScrollTimestamps.size() >= 4 && now - lastRapidNudgeTime > 25_000L) {
+        } else if (com.scrollbuddy.app.utils.MindfulLogic.isScrollBurst(
+                recentScrollTimestamps.size(), recentScrollTimestamps.peekFirst(), now)
+                && now - lastRapidNudgeTime > 25_000L) {
             lastRapidNudgeTime = now;
             vibratePattern();
             mainHandler.post(() -> FloatingOverlayService.showMicroBubble(
                     getApplicationContext(), "whoa slow down!"));
-        } else {
-            vibrateTick();
         }
 
         int appLimit = isInstagram ? prefsHelper.getInstagramLimit() : prefsHelper.getYoutubeLimit();
@@ -1198,16 +1406,21 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         }
 
         if (hitAppLimit || hitCombinedLimit) {
-            vibratePattern();
             if (prefsHelper.isLimitShieldEnabled()
                     && PermissionHelper.canDrawOverlays(this)
                     && System.currentTimeMillis() >= prefsHelper.getLimitShieldSnoozeUntil()) {
+                vibratePattern();
                 lastShieldTriggerTime = SystemClock.elapsedRealtime();
-                isShieldCurrentlyShown = true;
                 int displayCount = hitAppLimit ? appCount : total;
                 int displayLimit = hitAppLimit ? appLimit : dailyLimit;
-                mainHandler.post(() -> FloatingOverlayService.showLimitShield(
-                        getApplicationContext(), displayCount, displayLimit, false));
+                mainHandler.post(() -> {
+                    String expected = isInstagram ? PACKAGE_INSTAGRAM : PACKAGE_YOUTUBE;
+                    if (!expected.equals(activeShortPackage)) return;
+                    isShieldCurrentlyShown = true;
+                    setPillVisible(false);
+                    FloatingOverlayService.showLimitShield(
+                            getApplicationContext(), displayCount, displayLimit, false);
+                });
             }
         }
     }
@@ -1235,7 +1448,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
                 VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
                 vibrator = vm != null ? vm.getDefaultVibrator() : null;
             } else {
-                vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                vibrator = getSystemService(Vibrator.class);
             }
             if (vibrator == null || !vibrator.hasVibrator()) {
                 return;
@@ -1310,23 +1523,33 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
     @Override
     public void onInterrupt() {
         isTargetAppForeground = false;
+        isShieldCurrentlyShown = false;
         lastInstagramIndex = -1;
         lastYoutubeIndex = -1;
+        youtubeTracker.reset();
+        activeShortPackage = "";
+        pillVisible = false;
         if (mainHandler != null) {
-            mainHandler.removeCallbacks(foregroundWatcher);
+            mainHandler.removeCallbacksAndMessages(null);
         }
         FloatingOverlayService.notifyTargetAppActive(this, false);
+        FloatingOverlayService.hideLimitShield(this);
     }
 
     @Override
     public void onDestroy() {
         super.onDestroy();
         isTargetAppForeground = false;
+        isShieldCurrentlyShown = false;
         lastInstagramIndex = -1;
         lastYoutubeIndex = -1;
+        youtubeTracker.reset();
+        activeShortPackage = "";
+        pillVisible = false;
         if (mainHandler != null) {
-            mainHandler.removeCallbacks(foregroundWatcher);
+            mainHandler.removeCallbacksAndMessages(null);
         }
         FloatingOverlayService.notifyTargetAppActive(this, false);
+        FloatingOverlayService.hideLimitShield(this);
     }
 }

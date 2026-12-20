@@ -50,9 +50,37 @@ public class MainActivity extends AppCompatActivity {
     private LiveData<DailyCount> todayLiveData;
     private String observedDate;
     private int currentTotalCount = 0;
+    private int currentStreakDays = 0;
     private boolean isUpdatingSwitches = false;
     private boolean askedNotificationOnce = false;
     private boolean checklistManuallyToggled = false;
+    private final android.animation.ValueAnimator[] countAnimations = new android.animation.ValueAnimator[3];
+    private final int[] displayedCounts = {-1, -1, -1};
+
+    private void animateCount(int index, TextView view, int value) {
+        if (displayedCounts[index] == value) return;
+        if (countAnimations[index] != null) countAnimations[index].cancel();
+        int start = displayedCounts[index] < 0 ? value : displayedCounts[index];
+        displayedCounts[index] = value;
+        if (start == value) { view.setText(String.valueOf(value)); return; }
+        android.animation.ValueAnimator animator = android.animation.ValueAnimator.ofInt(start, value);
+        countAnimations[index] = animator;
+        animator.setDuration(300);
+        animator.addUpdateListener(a -> view.setText(String.valueOf((int) a.getAnimatedValue())));
+        animator.start();
+    }
+    private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable breakStatus = new Runnable() {
+        @Override public void run() {
+            long now = System.currentTimeMillis();
+            int completed = prefsHelper.settleMindfulBreak(now);
+            int seconds = com.scrollbuddy.app.utils.MindfulLogic.secondsRemaining(prefsHelper.getMindfulBreakEnd(), now);
+            binding.tvBreakStatus.setText(seconds > 0
+                    ? String.format(Locale.getDefault(), "Break remaining · %d:%02d", seconds / 60, seconds % 60)
+                    : "Completed break timers · " + completed);
+            if (seconds > 0) uiHandler.postDelayed(this, 1000);
+        }
+    };
 
     private final Observer<DailyCount> todayCountObserver = dailyCount -> {
         int ig = dailyCount != null ? dailyCount.instagramCount : 0;
@@ -60,14 +88,16 @@ public class MainActivity extends AppCompatActivity {
         int total = ig + yt;
         currentTotalCount = total;
 
-        binding.tvInstagramCount.setText(String.valueOf(ig));
-        binding.tvYoutubeCount.setText(String.valueOf(yt));
-        binding.tvTotalCount.setText(String.valueOf(total));
+        animateCount(0, binding.tvInstagramCount, ig);
+        animateCount(1, binding.tvYoutubeCount, yt);
+        animateCount(2, binding.tvTotalCount, total);
 
         int igPct = total > 0 ? Math.round((ig * 100f) / total) : 0;
         int ytPct = total > 0 ? (100 - igPct) : 0;
         binding.tvInstagramShare.setText(igPct + "%");
         binding.tvYoutubeShare.setText(ytPct + "%");
+        binding.progressInstagramShare.setProgressCompat(igPct, true);
+        binding.progressYoutubeShare.setProgressCompat(ytPct, true);
 
         updateDailyLimitUi(total);
         updateWatchTimeUi();
@@ -95,10 +125,31 @@ public class MainActivity extends AppCompatActivity {
         setupDateHeader();
         setupPermissionButtons();
         setupControls();
+        setupBottomNav();
         observeTodayCounts();
         observeStreak();
 
-        binding.cuteBotDashboard.setOnClickListener(v -> binding.cuteBotDashboard.reactToTap());
+        binding.cuteBotDashboard.setOnClickListener(v -> {
+            binding.cuteBotDashboard.reactToTap();
+            com.scrollbuddy.app.utils.HapticHelper.vibrateSoftPurr(this, prefsHelper);
+        });
+        binding.cuteBotCompanionStage.setOnClickListener(v -> {
+            binding.cuteBotCompanionStage.reactToTap();
+            com.scrollbuddy.app.utils.HapticHelper.vibrateSoftPurr(this, prefsHelper);
+        });
+        binding.btnQuickLimit.setOnClickListener(v -> showEditLimitDialog());
+        binding.btnQuickFocus.setOnClickListener(v -> {
+            boolean next = !prefsHelper.isManualFocusModeActive();
+            prefsHelper.setManualFocusModeActive(next);
+            updateQuickFocusButton();
+            Toast.makeText(this, next ? "Focus Shield ON" : "Focus Shield OFF", Toast.LENGTH_SHORT).show();
+        });
+        binding.btnQuickBreak.setOnClickListener(v -> {
+            prefsHelper.startMindfulBreak(System.currentTimeMillis() + 5 * 60_000L);
+            uiHandler.removeCallbacks(breakStatus);
+            uiHandler.post(breakStatus);
+            Toast.makeText(this, "5-minute mindful break started ✨", Toast.LENGTH_SHORT).show();
+        });
 
         binding.layoutChecklistHeader.setOnClickListener(v -> {
             checklistManuallyToggled = true;
@@ -110,12 +161,23 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        uiHandler.removeCallbacks(breakStatus);
+        uiHandler.post(breakStatus);
         setupDateHeader();
         ensureTodayObserved();
         refreshPermissionChecklist();
         syncSwitchesWithState();
         updateDailyLimitUi(currentTotalCount);
         updateWatchTimeUi();
+    }
+
+    @Override protected void onPause() {
+        for (android.animation.ValueAnimator animator : countAnimations) if (animator != null) animator.cancel();
+        if (displayedCounts[0] >= 0) binding.tvInstagramCount.setText(String.valueOf(displayedCounts[0]));
+        if (displayedCounts[1] >= 0) binding.tvYoutubeCount.setText(String.valueOf(displayedCounts[1]));
+        if (displayedCounts[2] >= 0) binding.tvTotalCount.setText(String.valueOf(displayedCounts[2]));
+        uiHandler.removeCallbacksAndMessages(null);
+        super.onPause();
     }
 
     private void updateWatchTimeUi() {
@@ -171,7 +233,66 @@ public class MainActivity extends AppCompatActivity {
         PermissionHelper.openAppNotificationSettings(this);
     }
 
+    private void setupBottomNav() {
+        binding.layoutMindfulControls.setVisibility(View.VISIBLE);
+        binding.btnControlsExpand.setText("Mindful controls ▴");
+        binding.bottomNav.setOnItemSelectedListener(item -> {
+            int id = item.getItemId();
+            if (id == R.id.nav_history) {
+                startActivity(new Intent(this, HistoryActivity.class));
+                return false;
+            }
+            showTab(id);
+            return true;
+        });
+        binding.bottomNav.setSelectedItemId(R.id.nav_home);
+        showTab(R.id.nav_home);
+    }
+
+    private void showTab(int navId) {
+        boolean home = navId == R.id.nav_home;
+        boolean companion = navId == R.id.nav_companion;
+        boolean settings = navId == R.id.nav_settings;
+        setSectionVisible(binding.sectionHero, home);
+        setSectionVisible(binding.sectionQuickActions, home);
+        setSectionVisible(binding.sectionSplit, home);
+        setSectionVisible(binding.sectionLimit, home);
+        setSectionVisible(binding.sectionChecklist, home);
+        setSectionVisible(binding.sectionCompanion, companion);
+        setSectionVisible(binding.sectionSettings, settings);
+    }
+
+    private void setSectionVisible(View section, boolean visible) {
+        if (visible) {
+            if (section.getVisibility() != View.VISIBLE) {
+                section.setAlpha(0f);
+                section.setTranslationY(24f);
+                section.setVisibility(View.VISIBLE);
+                section.animate().alpha(1f).translationY(0f).setDuration(240L).start();
+            }
+        } else {
+            section.animate().cancel();
+            section.setVisibility(View.GONE);
+        }
+    }
+
     private void setupControls() {
+        binding.btnControlsExpand.setOnClickListener(v -> {
+            boolean open = binding.layoutMindfulControls.getVisibility() != View.VISIBLE;
+            binding.layoutMindfulControls.setVisibility(open ? View.VISIBLE : View.GONE);
+            binding.btnControlsExpand.setText(open ? "Mindful controls ▴" : "Mindful controls ▾");
+        });
+        binding.btnBotStudio.setOnClickListener(v -> showBotStudio());
+        binding.switchBotRoaming.setOnCheckedChangeListener((button, checked) -> {
+            if (isUpdatingSwitches) return;
+            prefsHelper.setBotRoamingEnabled(checked);
+            FloatingOverlayService.refreshStyle(this);
+        });
+        binding.switchBotRoamingBeforeLimit.setOnCheckedChangeListener((button, checked) -> {
+            if (isUpdatingSwitches) return;
+            prefsHelper.setBotRoamingBeforeLimitEnabled(checked);
+            FloatingOverlayService.refreshStyle(this);
+        });
         binding.btnEditLimit.setOnClickListener(v -> showEditLimitDialog());
 
         binding.switchFloatingOverlay.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -240,13 +361,6 @@ public class MainActivity extends AppCompatActivity {
             prefsHelper.setDebugModeEnabled(isChecked);
         });
 
-        binding.switchPillOnlyShort.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (isUpdatingSwitches) {
-                return;
-            }
-            prefsHelper.setPillOnlyInShortForm(isChecked);
-        });
-
         binding.switchStrictMode.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (isUpdatingSwitches) {
                 return;
@@ -266,6 +380,19 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             prefsHelper.setHapticsEnabled(isChecked);
+            binding.chipGroupHapticIntensity.setVisibility(isChecked ? View.VISIBLE : View.GONE);
+        });
+
+        binding.chipGroupHapticIntensity.setOnCheckedStateChangeListener((group, checkedIds) -> {
+            if (isUpdatingSwitches || checkedIds == null || checkedIds.isEmpty()) {
+                return;
+            }
+            int id = checkedIds.get(0);
+            int level = id == R.id.chip_haptic_gentle ? PrefsHelper.HAPTIC_GENTLE
+                    : id == R.id.chip_haptic_strong ? PrefsHelper.HAPTIC_STRONG
+                    : PrefsHelper.HAPTIC_HARD;
+            prefsHelper.setHapticIntensity(level);
+            com.scrollbuddy.app.utils.HapticHelper.vibrateIslandGlideHard(this, prefsHelper);
         });
 
         binding.btnCustomAlternative.setOnClickListener(v -> showCustomAlternativeDialog());
@@ -289,13 +416,28 @@ public class MainActivity extends AppCompatActivity {
         binding.switchLimitShield.setChecked(
                 prefsHelper.isLimitShieldEnabled() && PermissionHelper.canDrawOverlays(this));
         binding.switchDebugMode.setChecked(prefsHelper.isDebugModeEnabled());
-        binding.switchPillOnlyShort.setChecked(prefsHelper.isPillOnlyInShortForm());
+        binding.switchBotRoaming.setChecked(prefsHelper.isBotRoamingEnabled());
+        binding.switchBotRoamingBeforeLimit.setChecked(prefsHelper.isBotRoamingBeforeLimitEnabled());
+
         binding.switchStrictMode.setChecked(prefsHelper.isStrictModeEnabled());
         binding.switchBedtimeShield.setChecked(prefsHelper.isBedtimeScheduleEnabled());
-        binding.switchHaptics.setChecked(prefsHelper.isHapticsEnabled());
+        boolean hapticsOn = prefsHelper.isHapticsEnabled();
+        binding.switchHaptics.setChecked(hapticsOn);
+        binding.chipGroupHapticIntensity.setVisibility(hapticsOn ? View.VISIBLE : View.GONE);
+        int intensity = prefsHelper.getHapticIntensity();
+        binding.chipGroupHapticIntensity.check(
+                intensity == PrefsHelper.HAPTIC_GENTLE ? R.id.chip_haptic_gentle
+                        : intensity == PrefsHelper.HAPTIC_STRONG ? R.id.chip_haptic_strong
+                        : R.id.chip_haptic_hard);
 
         int style = prefsHelper.getBotStyle();
+        int accessory = prefsHelper.getBotAccessory();
         binding.cuteBotDashboard.setBotStyle(style);
+        binding.cuteBotDashboard.setAccessory(accessory);
+        binding.cuteBotCompanionStage.setBotStyle(style);
+        binding.cuteBotCompanionStage.setAccessory(accessory);
+        updateCompanionStageLabel();
+        updateQuickFocusButton();
         if (style == PrefsHelper.BOT_STYLE_CAT) {
             binding.chipGroupBotStyle.check(R.id.chip_style_cat);
         } else if (style == PrefsHelper.BOT_STYLE_CYBER) {
@@ -308,31 +450,94 @@ public class MainActivity extends AppCompatActivity {
         isUpdatingSwitches = false;
     }
 
+    private void showBotStudio() {
+        android.widget.LinearLayout content = new android.widget.LinearLayout(this);
+        content.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        content.setPadding(pad, 0, pad, 0);
+        CuteBotView preview = new CuteBotView(this);
+        content.addView(preview, -1, Math.round(180 * getResources().getDisplayMetrics().density));
+        preview.setBotStyle(prefsHelper.getBotStyle());
+        preview.setAccessory(prefsHelper.getBotAccessory());
+        preview.setOnClickListener(v -> preview.reactToTap());
+        String[] styles = {
+                "Pearl", "Cozy Cat", "Neon Cyber", "Sleepy Cloud",
+                "Sakura Bunny", "Matcha Frog", "Astro Fox", "Pixel Buddy",
+                "Mochi", "Axolotl", "Mushroom Sprite"
+        };
+        String[] accessories = {
+                "None", "Tiny Crown", "Sprout Leaf", "Headphones", "Sleep Cap",
+                "Cozy Scarf", "Tiny Glasses", "Party Hat", "Daisy Flower"
+        };
+        String[] expressions = {
+                "Calm", "Happy", "Excited", "Curious", "Worried",
+                "Sleepy", "Proud", "Dizzy", "Smug", "Pleading"
+        };
+        android.widget.Spinner style = studioSpinner(content, "Companion (11 styles)", styles);
+        android.widget.Spinner accessory = studioSpinner(content, "Accessory (9 items)", accessories);
+        android.widget.Spinner mood = studioSpinner(content, "Expression preview", expressions);
+        style.setSelection(prefsHelper.getBotStyle());
+        accessory.setSelection(prefsHelper.getBotAccessory());
+        android.widget.AdapterView.OnItemSelectedListener listener = new android.widget.AdapterView.OnItemSelectedListener() {
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+            public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                preview.setBotStyle(style.getSelectedItemPosition());
+                preview.setAccessory(accessory.getSelectedItemPosition());
+                preview.setExpression(Math.max(0, mood.getSelectedItemPosition()));
+            }
+        };
+        style.setOnItemSelectedListener(listener);
+        accessory.setOnItemSelectedListener(listener);
+        mood.setOnItemSelectedListener(listener);
+        new MaterialAlertDialogBuilder(this).setTitle("Bot Studio")
+                .setMessage("Tap your companion to try a reaction.")
+                .setView(content).setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.save, (d, w) -> {
+                    prefsHelper.setBotStyle(style.getSelectedItemPosition());
+                    prefsHelper.setBotAccessory(accessory.getSelectedItemPosition());
+                    binding.cuteBotDashboard.setBotStyle(prefsHelper.getBotStyle());
+                    binding.cuteBotDashboard.setAccessory(prefsHelper.getBotAccessory());
+                    binding.cuteBotDashboard.reactToTap();
+                    binding.cuteBotCompanionStage.setBotStyle(prefsHelper.getBotStyle());
+                    binding.cuteBotCompanionStage.setAccessory(prefsHelper.getBotAccessory());
+                    binding.cuteBotCompanionStage.reactToTap();
+                    updateCompanionStageLabel();
+                    FloatingOverlayService.refreshStyle(this);
+                    ScrollBuddyWidgetProvider.requestUpdate(this);
+                }).show();
+    }
+
+    private android.widget.Spinner studioSpinner(android.widget.LinearLayout parent, String label, String[] items) {
+        TextView title = new TextView(this);
+        title.setText(label);
+        parent.addView(title);
+        android.widget.Spinner spinner = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, items);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        parent.addView(spinner);
+        return spinner;
+    }
+
     private void observeStreak() {
         database.dailyCountDao().getLast30Days().observe(this, this::updateMindfulStreak);
     }
 
     private void updateMindfulStreak(List<DailyCount> records) {
         int limit = prefsHelper.getDailyLimit();
-        Map<String, Integer> totals = new HashMap<>();
-        if (records != null) {
-            for (DailyCount dc : records) {
-                totals.put(dc.date, dc.getTotalCount());
-            }
-        }
-        int streak = 0;
-        LocalDate cursor = LocalDate.now();
-        for (int i = 0; i < 30; i++) {
-            String iso = cursor.format(DateTimeFormatter.ISO_LOCAL_DATE);
-            int total = totals.containsKey(iso) ? totals.get(iso) : 0;
-            if (total <= limit) {
-                streak++;
-                cursor = cursor.minusDays(1);
-            } else {
-                break;
-            }
-        }
+        int streak = com.scrollbuddy.app.utils.MindfulLogic.streak(records, LocalDate.now(), limit);
+        currentStreakDays = streak;
         binding.tvMindfulStreak.setText(streak + "d streak");
+        int best = com.scrollbuddy.app.utils.MindfulLogic.longestStreak(records, limit);
+        String badges = best >= 7 ? "First Mindful Day · 3-Day Streak · 7-Day Streak · Under-Limit Champion"
+                : best >= 3 ? "First Mindful Day · 3-Day Streak"
+                : best >= 1 ? "First Mindful Day" : "Complete an under-limit day to earn your first badge";
+        binding.tvMilestones.setText("Mindful milestones\n" + badges);
+        if (streak >= 3 && binding.tvMindfulStreak.getTag() == null) {
+            binding.tvMindfulStreak.setTag(Boolean.TRUE);
+            binding.cuteBotDashboard.reactToTap();
+        }
     }
 
     private void showCustomAlternativeDialog() {
@@ -407,11 +612,22 @@ public class MainActivity extends AppCompatActivity {
 
         binding.progressDailyLimit.setMax(Math.max(1, dailyLimit));
         binding.progressDailyLimit.setProgressCompat(Math.min(totalCount, dailyLimit), true);
+        binding.progressHeroRing.setMax(Math.max(1, dailyLimit));
+        binding.progressHeroRing.setProgressCompat(Math.min(totalCount, dailyLimit), true);
 
         float ratio = (float) totalCount / Math.max(1, dailyLimit);
+        int ringColor = ratio >= 1.0f ? 0xFFFF8896
+                : ratio >= 0.80f ? 0xFFFFC857
+                : 0xFF4DE3B4;
+        binding.progressHeroRing.setIndicatorColor(ringColor);
         int pct = Math.min(999, Math.round(ratio * 100f));
         binding.tvLimitPercent.setText(pct + "%");
         binding.cuteBotDashboard.setLimitProgress(ratio);
+        binding.cuteBotCompanionStage.setLimitProgress(ratio);
+        int hour = java.time.LocalTime.now().getHour();
+        int expr = com.scrollbuddy.app.utils.MindfulLogic.selectContextExpression(ratio, false, hour, currentStreakDays);
+        binding.cuteBotDashboard.setExpression(expr);
+        binding.cuteBotCompanionStage.setExpression(expr);
         binding.tvBotMood.setText(getBotMoodMessage(totalCount, ratio));
 
         boolean reached = totalCount >= dailyLimit;
@@ -427,6 +643,22 @@ public class MainActivity extends AppCompatActivity {
             binding.tvLimitStatus.setTextColor(primaryColor);
             binding.progressDailyLimit.setIndicatorColor(primaryColor);
         }
+    }
+
+    private void updateQuickFocusButton() {
+        boolean active = prefsHelper != null && prefsHelper.isManualFocusModeActive();
+        binding.btnQuickFocus.setText(active ? "Focus ON ✓" : "Focus Shield");
+    }
+
+    private void updateCompanionStageLabel() {
+        String[] styleNames = {
+                "Pearl", "Cozy Cat", "Neon Cyber", "Sleepy Cloud",
+                "Sakura Bunny", "Matcha Frog", "Astro Fox", "Pixel Buddy",
+                "Mochi", "Axolotl", "Mushroom Sprite"
+        };
+        int idx = prefsHelper != null ? prefsHelper.getBotStyle() : 0;
+        String name = (idx >= 0 && idx < styleNames.length) ? styleNames[idx] : "Pearl";
+        binding.tvCompanionStageLabel.setText(name + " · Tap to pet!");
     }
 
     private String getBotMoodMessage(int totalCount, float ratio) {

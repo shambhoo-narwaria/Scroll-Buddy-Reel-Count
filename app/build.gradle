@@ -2,6 +2,10 @@ plugins {
     id 'com.android.application'
 }
 
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs.add('-Xlint:deprecation')
+}
+
 android {
     namespace 'com.scrollbuddy.app'
     compileSdk 34

@@ -74,6 +74,10 @@ public class HistoryAdapter extends ListAdapter<DailyCount, HistoryAdapter.ViewH
             binding.tvItemShorts.setText(
                     context.getString(R.string.history_shorts_format, item.youtubeCount));
             binding.tvItemTotal.setText(String.valueOf(item.getTotalCount()));
+            com.scrollbuddy.app.utils.PrefsHelper prefs = new com.scrollbuddy.app.utils.PrefsHelper(context);
+            binding.tvItemMeta.setText(com.scrollbuddy.app.utils.PrefsHelper.formatWatchDuration(
+                    prefs.getWatchSeconds(item.date)) + " · "
+                    + (item.getTotalCount() < prefs.getDailyLimit() ? "Under limit" : "Limit reached"));
 
             int ig = Math.max(0, item.instagramCount);
             int yt = Math.max(0, item.youtubeCount);

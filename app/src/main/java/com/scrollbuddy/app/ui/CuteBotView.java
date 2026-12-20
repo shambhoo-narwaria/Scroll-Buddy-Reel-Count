@@ -52,6 +52,9 @@ public class CuteBotView extends View {
     private final Paint sparklePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint heartPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint sleepyTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint footPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint accentDetailPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final RectF eyeRect = new RectF();
     private final RectF mouthRect = new RectF();
@@ -74,6 +77,19 @@ public class CuteBotView extends View {
     private float heartProgress = 0.0f;    // 0 = hidden, 0..1 = floating heart puff
     private float limitProgress = 0.0f;
     private boolean excitedHappy = false;
+    private int accessory;
+    private float spin;
+    private long lastTap;
+    private ValueAnimator glanceAnimator, spinAnimator;
+    private ValueAnimator moodAnimator;
+    private float moodScale = 1f;
+    private final Runnable resetHappy = () -> { excitedHappy = false; invalidate(); };
+    private final android.content.BroadcastReceiver screenReceiver = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context context, android.content.Intent intent) {
+            if (android.content.Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) pauseAnimations();
+            else if (isShown() && getWindowVisibility() == VISIBLE) resumeAnimations();
+        }
+    };
 
     private int cachedW = -1;
     private int cachedH = -1;
@@ -88,6 +104,19 @@ public class CuteBotView extends View {
     private ValueAnimator bounceAnimator;
     private ValueAnimator rippleAnimator;
     private ValueAnimator heartAnimator;
+    private ValueAnimator walkAnimator;
+    private ValueAnimator puffTrembleAnimator;
+    private ValueAnimator zoomiesAnimator;
+    private boolean walkingMode = false;
+    private float walkPhase = 0f;
+    private boolean peekMode = false;
+    private boolean peekFromLeft = true;
+    private float puffTension = 0f;
+    private float puffTremblePhase = 0f;
+    private float zoomiesSpinDeg = 0f;
+    private int expression = com.scrollbuddy.app.utils.MindfulLogic.EXPR_NEUTRAL;
+    private float exprBlend = 1f;
+    private ValueAnimator exprAnimator;
 
     private final Runnable blinkScheduler = new Runnable() {
         @Override
@@ -178,7 +207,13 @@ public class CuteBotView extends View {
         updateMoodColors(true);
     }
 
+    public void setAccessory(int value) {
+        accessory = PrefsHelper.validAccessory(value);
+        invalidate();
+    }
+
     public void setBotStyle(int style) {
+        style = PrefsHelper.validBotStyle(style);
         if (this.botStyle != style) {
             this.botStyle = style;
             updateMoodColors(true);
@@ -192,6 +227,14 @@ public class CuteBotView extends View {
         if (newTier != currentMoodTier) {
             currentMoodTier = newTier;
             updateMoodColors(true);
+            if (animationsActive) {
+                if (moodAnimator != null) moodAnimator.cancel();
+                moodAnimator = ValueAnimator.ofFloat(.94f, 1f);
+                moodAnimator.setDuration(420);
+                moodAnimator.setInterpolator(new OvershootInterpolator(1.4f));
+                moodAnimator.addUpdateListener(a -> { moodScale = (float) a.getAnimatedValue(); invalidate(); });
+                moodAnimator.start();
+            }
         }
         invalidate();
     }
@@ -199,6 +242,126 @@ public class CuteBotView extends View {
     public void setBreathingOverride(float scale) {
         this.breathingOverride = scale;
         invalidate();
+    }
+
+    public void setWalkingMode(boolean walking, float directionX) {
+        this.walkingMode = walking;
+        if (walking) {
+            this.peekMode = false;
+            this.lookOffsetX = Math.max(-0.55f, Math.min(0.55f, directionX * 0.45f));
+            this.lookOffsetY = 0.08f;
+            if (walkAnimator == null) {
+                walkAnimator = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2.0));
+                walkAnimator.setDuration(520L);
+                walkAnimator.setRepeatCount(ValueAnimator.INFINITE);
+                walkAnimator.setInterpolator(new android.view.animation.LinearInterpolator());
+                walkAnimator.addUpdateListener(anim -> {
+                    walkPhase = (float) anim.getAnimatedValue();
+                    invalidate();
+                });
+            }
+            if (!walkAnimator.isStarted()) {
+                walkAnimator.start();
+            } else if (walkAnimator.isPaused()) {
+                walkAnimator.resume();
+            }
+        } else {
+            if (walkAnimator != null) {
+                walkAnimator.cancel();
+            }
+            walkPhase = 0f;
+            invalidate();
+        }
+    }
+
+    public void setPeekMode(boolean peeking, boolean fromLeftEdge) {
+        this.peekMode = peeking;
+        this.peekFromLeft = fromLeftEdge;
+        if (peeking) {
+            setWalkingMode(false, 0f);
+            this.lookOffsetX = fromLeftEdge ? 0.48f : -0.48f;
+            this.lookOffsetY = 0.05f;
+        }
+        invalidate();
+    }
+
+    /**
+     * Controls the "Puff-Up / Almost-Burst" tension (0f = calm, 1f = max tremble & glow).
+     */
+    public void setPuffTension(float tension) {
+        this.puffTension = Math.max(0f, Math.min(1f, tension));
+        if (this.puffTension > 0.01f) {
+            setWalkingMode(false, 0f);
+            this.peekMode = false;
+            if (puffTrembleAnimator == null) {
+                puffTrembleAnimator = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2.0));
+                puffTrembleAnimator.setDuration(140L);
+                puffTrembleAnimator.setRepeatCount(ValueAnimator.INFINITE);
+                puffTrembleAnimator.setInterpolator(new android.view.animation.LinearInterpolator());
+                puffTrembleAnimator.addUpdateListener(anim -> {
+                    puffTremblePhase = (float) anim.getAnimatedValue();
+                    invalidate();
+                });
+            }
+            if (!puffTrembleAnimator.isStarted()) {
+                puffTrembleAnimator.start();
+            } else if (puffTrembleAnimator.isPaused()) {
+                puffTrembleAnimator.resume();
+            }
+        } else {
+            if (puffTrembleAnimator != null) puffTrembleAnimator.cancel();
+            puffTremblePhase = 0f;
+        }
+        invalidate();
+    }
+
+    /** Continuous rapid spin for the "Spin-Dash / Zoomies" skill. */
+    public void setZoomiesSpin(boolean spinning) {
+        if (spinning) {
+            setWalkingMode(false, 0f);
+            setPuffTension(0f);
+            this.peekMode = false;
+            if (zoomiesAnimator == null) {
+                zoomiesAnimator = ValueAnimator.ofFloat(0f, 360f);
+                zoomiesAnimator.setDuration(420L);
+                zoomiesAnimator.setRepeatCount(ValueAnimator.INFINITE);
+                zoomiesAnimator.setInterpolator(new android.view.animation.LinearInterpolator());
+                zoomiesAnimator.addUpdateListener(anim -> {
+                    zoomiesSpinDeg = (float) anim.getAnimatedValue();
+                    invalidate();
+                });
+            }
+            if (!zoomiesAnimator.isStarted()) {
+                zoomiesAnimator.start();
+            } else if (zoomiesAnimator.isPaused()) {
+                zoomiesAnimator.resume();
+            }
+        } else {
+            if (zoomiesAnimator != null) zoomiesAnimator.cancel();
+            zoomiesSpinDeg = 0f;
+            invalidate();
+        }
+    }
+
+    /** Sets CuteBot v2's facial expression with a smooth 180ms blend transition. */
+    public void setExpression(int expr) {
+        int clamped = (expr >= 0 && expr <= com.scrollbuddy.app.utils.MindfulLogic.EXPR_PLEADING)
+                ? expr : com.scrollbuddy.app.utils.MindfulLogic.EXPR_NEUTRAL;
+        if (this.expression == clamped) return;
+        this.expression = clamped;
+        if (exprAnimator != null) exprAnimator.cancel();
+        exprAnimator = ValueAnimator.ofFloat(0f, 1f);
+        exprAnimator.setDuration(180L);
+        exprAnimator.setInterpolator(new DecelerateInterpolator());
+        exprAnimator.addUpdateListener(a -> {
+            exprBlend = (float) a.getAnimatedValue();
+            invalidate();
+        });
+        exprAnimator.start();
+    }
+
+    public int getExpression() {
+        return expression;
     }
 
     public void clearBreathingOverride() {
@@ -279,9 +442,30 @@ public class CuteBotView extends View {
                         edgeColor = botStyle == PrefsHelper.BOT_STYLE_CAT
                                 ? Color.parseColor("#FCE7F3")
                                 : Color.parseColor("#E0E7FF");
-                        rippleColor = botStyle == PrefsHelper.BOT_STYLE_CAT
-                                ? Color.parseColor("#EC4899")
-                                : Color.parseColor("#6366F1");
+                        if (botStyle == PrefsHelper.BOT_STYLE_BUNNY) edgeColor = 0xFFFBCFE8;
+                        if (botStyle == PrefsHelper.BOT_STYLE_FROG) edgeColor = 0xFFBBF7D0;
+                        if (botStyle == PrefsHelper.BOT_STYLE_FOX) edgeColor = 0xFFFED7AA;
+                        if (botStyle == PrefsHelper.BOT_STYLE_PIXEL) edgeColor = 0xFFC4B5FD;
+                        if (botStyle == PrefsHelper.BOT_STYLE_MOCHI) {
+                            centerColor = 0xFFFFFBF7;
+                            edgeColor = 0xFFFFD6E8;
+                            auraColor = 0x66FF6FA5;
+                            rippleColor = 0xFFFF6FA5;
+                        } else if (botStyle == PrefsHelper.BOT_STYLE_AXOLOTL) {
+                            centerColor = 0xFFFFEEF6;
+                            edgeColor = 0xFFFFA8CE;
+                            auraColor = 0x66FF6FA5;
+                            rippleColor = 0xFFE8488A;
+                        } else if (botStyle == PrefsHelper.BOT_STYLE_MUSHROOM) {
+                            centerColor = 0xFFFFF8EE;
+                            edgeColor = 0xFFFCE2C4;
+                            auraColor = 0x66FF5D6C;
+                            rippleColor = 0xFFFF5D6C;
+                        } else {
+                            rippleColor = botStyle == PrefsHelper.BOT_STYLE_CAT
+                                    ? Color.parseColor("#EC4899")
+                                    : Color.parseColor("#6F4DF5");
+                        }
                         break;
                 }
             }
@@ -327,6 +511,16 @@ public class CuteBotView extends View {
      * happy "^ ^" eyes + floating heart puff + bounce!
      */
     public void reactToTap() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (lastTap != 0 && now - lastTap < 350 && animationsActive) {
+            if (spinAnimator != null) spinAnimator.cancel();
+            spinAnimator = ValueAnimator.ofFloat(0f, 360f);
+            spinAnimator.setDuration(600);
+            spinAnimator.setInterpolator(new OvershootInterpolator(.7f));
+            spinAnimator.addUpdateListener(a -> { spin = (float) a.getAnimatedValue(); invalidate(); });
+            spinAnimator.start();
+        }
+        lastTap = now;
         reactInternal(true);
     }
 
@@ -334,12 +528,11 @@ public class CuteBotView extends View {
         if (!animationsActive && isShown()) {
             resumeAnimations();
         }
+        if (!animationsActive) return;
 
         excitedHappy = showHeartAndHappyEyes;
-        handler.postDelayed(() -> {
-            excitedHappy = false;
-            invalidate();
-        }, showHeartAndHappyEyes ? 760L : 520L);
+        handler.removeCallbacks(resetHappy);
+        handler.postDelayed(resetHappy, showHeartAndHappyEyes ? 760L : 520L);
 
         if (watchAnimator != null) {
             watchAnimator.cancel();
@@ -425,9 +618,11 @@ public class CuteBotView extends View {
     }
 
     private void animateGlanceTo(float targetX, float targetY, long durationMs) {
+        if (glanceAnimator != null) glanceAnimator.cancel();
         final float startX = lookOffsetX;
         final float startY = lookOffsetY;
         ValueAnimator glance = ValueAnimator.ofFloat(0f, 1f);
+        glanceAnimator = glance;
         glance.setDuration(durationMs);
         glance.setInterpolator(new AccelerateDecelerateInterpolator());
         glance.addUpdateListener(anim -> {
@@ -468,6 +663,13 @@ public class CuteBotView extends View {
     }
 
     public void resumeAnimations() {
+        android.os.PowerManager power = (android.os.PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+        if (!isAttachedToWindow() || !isShown() || getWindowVisibility() != VISIBLE
+                || (power != null && !power.isInteractive())) return;
+        float animScale = android.provider.Settings.Global.getFloat(
+                getContext().getContentResolver(),
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+        if (animScale == 0f) return;
         if (animationsActive) {
             return;
         }
@@ -499,6 +701,13 @@ public class CuteBotView extends View {
 
     public void pauseAnimations() {
         animationsActive = false;
+        handler.removeCallbacksAndMessages(null);
+        if (glanceAnimator != null) glanceAnimator.cancel();
+        if (spinAnimator != null) spinAnimator.cancel();
+        if (moodAnimator != null) moodAnimator.cancel();
+        moodScale = 1f;
+        spin = 0f;
+        excitedHappy = false;
         handler.removeCallbacks(blinkScheduler);
         handler.removeCallbacks(idleGlanceScheduler);
         if (breathAnimator != null && breathAnimator.isRunning()) {
@@ -519,6 +728,24 @@ public class CuteBotView extends View {
         if (heartAnimator != null) {
             heartAnimator.cancel();
         }
+        if (walkAnimator != null) {
+            walkAnimator.cancel();
+        }
+        if (puffTrembleAnimator != null) {
+            puffTrembleAnimator.cancel();
+        }
+        if (zoomiesAnimator != null) {
+            zoomiesAnimator.cancel();
+        }
+        if (exprAnimator != null) {
+            exprAnimator.cancel();
+        }
+        walkingMode = false;
+        peekMode = false;
+        walkPhase = 0f;
+        puffTension = 0f;
+        puffTremblePhase = 0f;
+        zoomiesSpinDeg = 0f;
         eyeOpenness = 1.0f;
         lookOffsetX = 0f;
         lookOffsetY = 0f;
@@ -532,6 +759,10 @@ public class CuteBotView extends View {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        android.content.IntentFilter filter = new android.content.IntentFilter();
+        filter.addAction(android.content.Intent.ACTION_SCREEN_OFF);
+        filter.addAction(android.content.Intent.ACTION_SCREEN_ON);
+        getContext().registerReceiver(screenReceiver, filter);
         if (getVisibility() == VISIBLE) {
             resumeAnimations();
         }
@@ -539,6 +770,7 @@ public class CuteBotView extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        getContext().unregisterReceiver(screenReceiver);
         pauseAnimations();
         if (breathAnimator != null) {
             breathAnimator.cancel();
@@ -550,11 +782,18 @@ public class CuteBotView extends View {
     @Override
     protected void onVisibilityChanged(@NonNull View changedView, int visibility) {
         super.onVisibilityChanged(changedView, visibility);
-        if (visibility == VISIBLE) {
+        if (isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE) {
             resumeAnimations();
         } else {
             pauseAnimations();
         }
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE && isAttachedToWindow() && isShown()) resumeAnimations();
+        else pauseAnimations();
     }
 
     @Override
@@ -578,8 +817,56 @@ public class CuteBotView extends View {
         }
 
         float activeScale = breathingOverride > 0f ? breathingOverride : breathScale;
+        float walkBobY = walkingMode ? (float) (-Math.abs(Math.sin(walkPhase)) * minDim * 0.055f) : 0f;
+        float puffJitterX = puffTension > 0.01f
+                ? (float) (Math.sin(puffTremblePhase * 3.0) * minDim * 0.042f * puffTension)
+                : 0f;
+        float puffJitterY = puffTension > 0.01f
+                ? (float) (Math.cos(puffTremblePhase * 2.0) * minDim * 0.025f * puffTension)
+                : 0f;
+        float exprTilt = (expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_CURIOUS) ? 5.5f * exprBlend
+                : (expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_SMUG) ? -4.0f * exprBlend : 0f;
+        float roamTilt = walkingMode
+                ? (float) (Math.sin(walkPhase) * 8.5f)
+                : (peekMode ? (peekFromLeft ? 14f : -14f) : exprTilt);
+
+        // Soft ground shadow beneath CuteBot (squashes gently with breathing/walking lift)
+        if (minDim >= 56f) {
+            float liftFactor = Math.max(0.62f, 1f - Math.abs(walkBobY) / Math.max(1f, minDim * 0.14f)
+                    - (breathPhase * 0.08f));
+            shadowPaint.setStyle(Paint.Style.FILL);
+            shadowPaint.setColor(0x282B2540);
+            float shW = minDim * 0.28f * liftFactor;
+            float shH = minDim * 0.055f * liftFactor;
+            float shY = cy + minDim * 0.42f;
+            canvas.drawOval(cx - shW, shY - shH, cx + shW, shY + shH, shadowPaint);
+        }
+
+        // Swelling warm-coral tension halo during "Puff-Up / Almost-Burst"
+        if (puffTension > 0.01f) {
+            ripplePaint.setStyle(Paint.Style.STROKE);
+            ripplePaint.setColor(0xFFF43F5E);
+            ripplePaint.setStrokeWidth(Math.max(2f, minDim * (0.03f + 0.04f * puffTension)));
+            ripplePaint.setAlpha((int) (110 + 135 * puffTension));
+            canvas.drawCircle(cx + puffJitterX, cy + puffJitterY, minDim * (0.43f + 0.04f * puffTension), ripplePaint);
+        }
+
+        // Cute stepping feet beneath the orb when walking across the screen
+        if (walkingMode) {
+            float footR = minDim * 0.068f;
+            float leftLift = (float) (Math.max(0.0, Math.sin(walkPhase)) * minDim * 0.045f);
+            float rightLift = (float) (Math.max(0.0, -Math.sin(walkPhase)) * minDim * 0.045f);
+            float baseFootY = cy + minDim * 0.36f;
+            footPaint.setStyle(Paint.Style.FILL);
+            footPaint.setColor(0xD9334155);
+            canvas.drawCircle(cx - minDim * 0.14f, baseFootY - leftLift, footR, footPaint);
+            canvas.drawCircle(cx + minDim * 0.14f, baseFootY - rightLift, footR, footPaint);
+        }
+
         canvas.save();
-        canvas.scale(activeScale * squashX, activeScale * squashY, cx, cy);
+        canvas.translate(puffJitterX, walkBobY + puffJitterY);
+        canvas.scale(activeScale * squashX * moodScale, activeScale * squashY * moodScale, cx, cy);
+        canvas.rotate(spin + roamTilt + zoomiesSpinDeg, cx, cy);
 
         // 2. Soft breathing outer aura
         float auraRadius = minDim * 0.44f;
@@ -588,14 +875,39 @@ public class CuteBotView extends View {
         float bodyRadius = minDim * (botStyle == PrefsHelper.BOT_STYLE_CAT ? 0.33f : 0.35f);
 
         // 3. Body silhouette by style
+        drawStyleBehind(canvas, cx, cy, bodyRadius);
         if (botStyle == PrefsHelper.BOT_STYLE_CAT) {
             drawCatEars(canvas, cx, cy, bodyRadius);
             canvas.drawCircle(cx, cy + bodyRadius * 0.06f, bodyRadius, bodyPaint);
         } else if (botStyle == PrefsHelper.BOT_STYLE_CLOUD) {
             drawCloudBody(canvas, cx, cy, bodyRadius);
+        } else if (botStyle == PrefsHelper.BOT_STYLE_PIXEL) {
+            mouthRect.set(cx-bodyRadius, cy-bodyRadius*.85f, cx+bodyRadius, cy+bodyRadius*.85f);
+            canvas.drawRoundRect(mouthRect, bodyRadius*.18f, bodyRadius*.18f, bodyPaint);
+        } else if (botStyle == PrefsHelper.BOT_STYLE_MOCHI) {
+            // Squishy soft wide rice-cake silhouette
+            mouthRect.set(cx - bodyRadius * 1.08f, cy - bodyRadius * 0.84f,
+                    cx + bodyRadius * 1.08f, cy + bodyRadius * 0.92f);
+            canvas.drawRoundRect(mouthRect, bodyRadius * 0.78f, bodyRadius * 0.72f, bodyPaint);
+        } else if (botStyle == PrefsHelper.BOT_STYLE_MUSHROOM) {
+            // Cream face stem + punchy coral spotted toadstool cap
+            mouthRect.set(cx - bodyRadius * 0.78f, cy - bodyRadius * 0.35f,
+                    cx + bodyRadius * 0.78f, cy + bodyRadius * 0.92f);
+            canvas.drawRoundRect(mouthRect, bodyRadius * 0.56f, bodyRadius * 0.52f, bodyPaint);
+            accentDetailPaint.setStyle(Paint.Style.FILL);
+            accentDetailPaint.setColor(0xFFFF5D6C);
+            mouthRect.set(cx - bodyRadius * 1.12f, cy - bodyRadius * 1.06f,
+                    cx + bodyRadius * 1.12f, cy + bodyRadius * 0.06f);
+            canvas.drawArc(mouthRect, 180f, 180f, true, accentDetailPaint);
+            accentDetailPaint.setColor(0xFFFFF8F3);
+            canvas.drawCircle(cx - bodyRadius * 0.48f, cy - bodyRadius * 0.56f, bodyRadius * 0.16f, accentDetailPaint);
+            canvas.drawCircle(cx + bodyRadius * 0.36f, cy - bodyRadius * 0.68f, bodyRadius * 0.13f, accentDetailPaint);
+            canvas.drawCircle(cx + bodyRadius * 0.04f, cy - bodyRadius * 0.32f, bodyRadius * 0.10f, accentDetailPaint);
         } else {
             canvas.drawCircle(cx, cy, bodyRadius, bodyPaint);
         }
+        drawStyleDetails(canvas, cx, cy, bodyRadius);
+        drawAccessory(canvas, cx, cy, bodyRadius);
 
         // 4. Glossy specular highlight (or Cyber glowing visor ring)
         if (botStyle == PrefsHelper.BOT_STYLE_CYBER) {
@@ -650,18 +962,35 @@ public class CuteBotView extends View {
         float leftEyeX = cx - eyeSpacing + shiftX;
         float rightEyeX = cx + eyeSpacing + shiftX;
 
-        if (excitedHappy) {
+        if (excitedHappy || expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_HAPPY
+                || expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_EXCITED) {
             drawHappyArcEye(canvas, leftEyeX, eyeY, eyeWidth);
             drawHappyArcEye(canvas, rightEyeX, eyeY, eyeWidth);
+        } else if (expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_DIZZY) {
+            drawDizzyEye(canvas, leftEyeX, eyeY, eyeWidth * 0.56f);
+            drawDizzyEye(canvas, rightEyeX, eyeY, eyeWidth * 0.56f);
         } else {
-            drawEye(canvas, leftEyeX, eyeY, eyeWidth, currentEyeHeight);
-            drawEye(canvas, rightEyeX, eyeY, eyeWidth, currentEyeHeight);
+            float exprEyeH = expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_PLEADING
+                    ? currentEyeHeight * (1f + 0.18f * exprBlend) : currentEyeHeight;
+            if (botStyle == PrefsHelper.BOT_STYLE_PIXEL) {
+                drawPixelEye(canvas, leftEyeX, eyeY, eyeWidth, exprEyeH);
+                drawPixelEye(canvas, rightEyeX, eyeY, eyeWidth, exprEyeH);
+            } else {
+                drawEye(canvas, leftEyeX, eyeY, eyeWidth, exprEyeH);
+                drawEye(canvas, rightEyeX, eyeY, eyeWidth, exprEyeH);
+            }
+            if (expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_PLEADING && eyeOpenness > 0.45f) {
+                // Extra shimmering puppy-eye sparkle
+                canvas.drawCircle(leftEyeX + eyeWidth * 0.16f, eyeY - exprEyeH * 0.14f, eyeWidth * 0.11f, catchlightPaint);
+                canvas.drawCircle(rightEyeX + eyeWidth * 0.16f, eyeY - exprEyeH * 0.14f, eyeWidth * 0.11f, catchlightPaint);
+            }
 
-            if (currentMoodTier == 3 && eyeOpenness > 0.35f) {
-                float lidBottom = eyeY - currentEyeHeight * 0.12f;
+            if ((currentMoodTier == 3 || expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_SLEEPY
+                    || expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_SMUG) && eyeOpenness > 0.35f) {
+                float lidBottom = eyeY - exprEyeH * (expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_SMUG ? 0.22f : 0.12f);
                 float lidTop = eyeY - maxEyeHeight * 0.80f;
                 canvas.drawRect(leftEyeX - eyeWidth, lidTop, rightEyeX + eyeWidth, lidBottom, eyelidPaint);
-            } else if (currentMoodTier == 2) {
+            } else if (currentMoodTier == 2 || expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_WORRIED) {
                 browPaint.setStrokeWidth(Math.max(1.2f, bodyRadius * 0.08f));
                 float browY = eyeY - maxEyeHeight * 0.72f;
                 float halfB = eyeWidth * 0.55f;
@@ -669,6 +998,11 @@ public class CuteBotView extends View {
                         leftEyeX + halfB, browY - bodyRadius * 0.04f, browPaint);
                 canvas.drawLine(rightEyeX - halfB, browY - bodyRadius * 0.04f,
                         rightEyeX + halfB, browY + bodyRadius * 0.05f, browPaint);
+            } else if (expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_CURIOUS) {
+                browPaint.setStrokeWidth(Math.max(1.2f, bodyRadius * 0.07f));
+                float browY = eyeY - maxEyeHeight * 0.78f;
+                canvas.drawLine(rightEyeX - eyeWidth * 0.45f, browY,
+                        rightEyeX + eyeWidth * 0.45f, browY - bodyRadius * 0.07f, browPaint);
             }
         }
 
@@ -677,16 +1011,19 @@ public class CuteBotView extends View {
 
         canvas.restore();
 
-        // 8. Ambient twinkling sparkle (Pearl & Cloud styles on larger views)
-        if ((botStyle == PrefsHelper.BOT_STYLE_PEARL || botStyle == PrefsHelper.BOT_STYLE_CLOUD)
+        // 8. Ambient twinkling sparkle (Pearl, Cloud, Mochi, Proud/Excited expressions)
+        if ((botStyle == PrefsHelper.BOT_STYLE_PEARL || botStyle == PrefsHelper.BOT_STYLE_CLOUD
+                || botStyle == PrefsHelper.BOT_STYLE_MOCHI
+                || expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_PROUD
+                || expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_EXCITED)
                 && minDim >= 72f && currentMoodTier < 3) {
             float twinkle = 0.55f + 0.45f * breathPhase;
             sparklePaint.setAlpha((int) (220 * twinkle));
             drawSparkleStar(canvas, cx + bodyRadius * 0.96f, cy - bodyRadius * 0.82f, bodyRadius * 0.16f * twinkle);
         }
 
-        // 9. Floating sleepy "z" when over limit (tier 3)
-        if (currentMoodTier == 3 && minDim >= 72f) {
+        // 9. Floating sleepy "z" when over limit (tier 3) or Sleepy expression
+        if ((currentMoodTier == 3 || expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_SLEEPY) && minDim >= 72f) {
             sleepyTextPaint.setTextSize(bodyRadius * 0.36f);
             sleepyTextPaint.setAlpha((int) (130 + 110 * breathPhase));
             float zY = cy - bodyRadius * (0.85f + 0.22f * breathPhase);
@@ -700,6 +1037,142 @@ public class CuteBotView extends View {
             float hy = cy - bodyRadius * (0.75f + 0.50f * heartProgress);
             float hs = bodyRadius * (0.20f + 0.10f * heartProgress);
             drawTinyHeart(canvas, hx, hy, hs);
+        }
+        if (spin > 0f && spin < 360f && minDim >= 72f) {
+            sleepyTextPaint.setTextSize(bodyRadius * .28f);
+            sleepyTextPaint.setAlpha(255);
+            canvas.drawText("Yay!", cx, cy - bodyRadius * 1.22f, sleepyTextPaint);
+        }
+    }
+
+    private void drawStyleBehind(Canvas c, float x, float y, float r) {
+        if (botStyle == PrefsHelper.BOT_STYLE_BUNNY) {
+            float twitch = breathPhase * r * .10f;
+            c.drawOval(x-r*.68f,y-r*1.55f+twitch,x-r*.23f,y-r*.50f,bodyPaint);
+            c.drawOval(x+r*.23f,y-r*1.55f-twitch,x+r*.68f,y-r*.50f,bodyPaint);
+            c.drawOval(x-r*.57f,y-r*1.38f+twitch,x-r*.34f,y-r*.69f,accentEarPaint);
+            c.drawOval(x+r*.34f,y-r*1.38f-twitch,x+r*.57f,y-r*.69f,accentEarPaint);
+        } else if (botStyle == PrefsHelper.BOT_STYLE_FOX) {
+            drawCatEars(c,x,y-r*.12f,r);
+        } else if (botStyle == PrefsHelper.BOT_STYLE_FROG) {
+            c.drawCircle(x-r*.52f,y-r*.62f,r*.32f,bodyPaint);
+            c.drawCircle(x+r*.52f,y-r*.62f,r*.32f,bodyPaint);
+        } else if (botStyle == PrefsHelper.BOT_STYLE_PEARL) {
+            ripplePaint.setStrokeWidth(Math.max(1f,r*.025f));
+            ripplePaint.setAlpha(110);
+            c.drawCircle(x,y,r*1.08f,ripplePaint);
+        } else if (botStyle == PrefsHelper.BOT_STYLE_AXOLOTL) {
+            // 3 feathery swaying gills on left & right
+            accentDetailPaint.setStyle(Paint.Style.FILL);
+            accentDetailPaint.setColor(0xFFE8488A);
+            float sway = (breathPhase - 0.5f) * r * 0.14f;
+            float[] gillY = {-0.38f, -0.05f, 0.26f};
+            for (float gy : gillY) {
+                c.drawOval(x - r * 1.42f, y + r * gy - r * 0.11f + sway,
+                        x - r * 0.82f, y + r * gy + r * 0.11f + sway, accentDetailPaint);
+                c.drawOval(x + r * 0.82f, y + r * gy - r * 0.11f - sway,
+                        x + r * 1.42f, y + r * gy + r * 0.11f - sway, accentDetailPaint);
+            }
+        }
+    }
+
+    private void drawStyleDetails(Canvas c, float x, float y, float r) {
+        if (botStyle == PrefsHelper.BOT_STYLE_FROG) {
+            c.drawOval(x-r*.46f,y-r*1.04f,x+r*.46f,y-r*.83f,sparklePaint);
+        } else if (botStyle == PrefsHelper.BOT_STYLE_MOCHI) {
+            // Cute pink cherry leaf tucked atop the squishy mochi
+            accentDetailPaint.setStyle(Paint.Style.FILL);
+            accentDetailPaint.setColor(0xFF27D3A2);
+            c.drawOval(x - r * 0.12f, y - r * 1.04f, x + r * 0.34f, y - r * 0.78f, accentDetailPaint);
+            accentDetailPaint.setColor(0xFFFF6FA5);
+            c.drawCircle(x - r * 0.08f, y - r * 0.84f, r * 0.11f, accentDetailPaint);
+        } else if (botStyle == PrefsHelper.BOT_STYLE_PIXEL) {
+            ripplePaint.setStrokeWidth(Math.max(1f,r*.06f));
+            ripplePaint.setAlpha(180);
+            mouthRect.set(x-r*.88f,y-r*.78f,x+r*.88f,y+r*.78f);
+            c.drawRoundRect(mouthRect,r*.16f,r*.16f,ripplePaint);
+        } else if (botStyle == PrefsHelper.BOT_STYLE_CYBER) {
+            ripplePaint.setStrokeWidth(Math.max(1f,r*.025f));
+            ripplePaint.setAlpha(90);
+            float line = y-r*.65f+breathPhase*r*.3f;
+            c.drawLine(x-r*.60f,line,x+r*.60f,line,ripplePaint);
+        } else if (botStyle == PrefsHelper.BOT_STYLE_FOX) {
+            c.drawCircle(x+r*1.03f,y-r*.75f+breathPhase*r*.14f,r*.13f,sparklePaint);
+        }
+    }
+
+    private void drawAccessory(Canvas c, float x, float y, float r) {
+        if (accessory == 1) {
+            earPath.reset();
+            earPath.moveTo(x-r*.38f,y-r*.90f);
+            earPath.lineTo(x-r*.46f,y-r*1.23f);
+            earPath.lineTo(x-r*.16f,y-r*1.08f);
+            earPath.lineTo(x,y-r*1.34f);
+            earPath.lineTo(x+r*.16f,y-r*1.08f);
+            earPath.lineTo(x+r*.46f,y-r*1.23f);
+            earPath.lineTo(x+r*.38f,y-r*.90f);
+            earPath.close();
+            c.drawPath(earPath,sparklePaint);
+        } else if (accessory == 2) {
+            c.drawOval(x-r*.35f,y-r*1.25f,x,y-r*.96f,accentEarPaint);
+            c.drawOval(x,y-r*1.30f,x+r*.35f,y-r*.96f,sparklePaint);
+        } else if (accessory == 3) {
+            ripplePaint.setStrokeWidth(r*.09f);
+            ripplePaint.setAlpha(230);
+            mouthRect.set(x-r*1.02f,y-r*1.02f,x+r*1.02f,y+r*1.02f);
+            c.drawArc(mouthRect,185,170,false,ripplePaint);
+            c.drawOval(x-r*1.10f,y-r*.12f,x-r*.83f,y+r*.37f,accentEarPaint);
+            c.drawOval(x+r*.83f,y-r*.12f,x+r*1.10f,y+r*.37f,accentEarPaint);
+        } else if (accessory == 4) {
+            mouthRect.set(x-r*.58f,y-r*1.22f,x+r*.58f,y-r*.72f);
+            c.drawArc(mouthRect,180,180,true,accentEarPaint);
+            c.drawCircle(x+r*.49f,y-r*.95f,r*.12f,sparklePaint);
+        } else if (accessory == 5) {
+            // Cozy Scarf wrapped softly beneath the chin
+            accentDetailPaint.setStyle(Paint.Style.FILL);
+            accentDetailPaint.setColor(0xFFFF5D6C);
+            mouthRect.set(x - r * 0.84f, y + r * 0.56f, x + r * 0.84f, y + r * 0.92f);
+            c.drawRoundRect(mouthRect, r * 0.18f, r * 0.18f, accentDetailPaint);
+            accentDetailPaint.setColor(0xFFFFC857);
+            mouthRect.set(x + r * 0.24f, y + r * 0.72f, x + r * 0.58f, y + r * 1.18f);
+            c.drawRoundRect(mouthRect, r * 0.12f, r * 0.12f, accentDetailPaint);
+        } else if (accessory == 6) {
+            // Tiny Round Glasses
+            accentDetailPaint.setStyle(Paint.Style.STROKE);
+            accentDetailPaint.setStrokeWidth(Math.max(1.5f, r * 0.065f));
+            accentDetailPaint.setColor(0xFF2B2540);
+            float ey = y - r * 0.05f;
+            float sp = r * 0.37f;
+            float gr = r * 0.24f;
+            c.drawCircle(x - sp, ey, gr, accentDetailPaint);
+            c.drawCircle(x + sp, ey, gr, accentDetailPaint);
+            c.drawLine(x - sp + gr, ey, x + sp - gr, ey, accentDetailPaint);
+        } else if (accessory == 7) {
+            // Festive Party Hat
+            accentDetailPaint.setStyle(Paint.Style.FILL);
+            accentDetailPaint.setColor(0xFF6F4DF5);
+            earPath.reset();
+            earPath.moveTo(x - r * 0.42f, y - r * 0.84f);
+            earPath.lineTo(x + r * 0.08f, y - r * 1.56f);
+            earPath.lineTo(x + r * 0.46f, y - r * 0.80f);
+            earPath.close();
+            c.drawPath(earPath, accentDetailPaint);
+            accentDetailPaint.setColor(0xFFFFB020);
+            c.drawCircle(x + r * 0.08f, y - r * 1.58f, r * 0.14f, accentDetailPaint);
+        } else if (accessory == 8) {
+            // Cute Daisy Flower tucked on top-right
+            float fx = x + r * 0.62f;
+            float fy = y - r * 0.74f;
+            float pr = r * 0.13f;
+            accentDetailPaint.setStyle(Paint.Style.FILL);
+            accentDetailPaint.setColor(0xFFFFFFFF);
+            for (int k = 0; k < 5; k++) {
+                double ang = (Math.PI * 2.0 * k) / 5.0;
+                c.drawCircle(fx + (float) Math.cos(ang) * pr * 1.15f,
+                        fy + (float) Math.sin(ang) * pr * 1.15f, pr, accentDetailPaint);
+            }
+            accentDetailPaint.setColor(0xFFFFB020);
+            c.drawCircle(fx, fy, pr * 0.85f, accentDetailPaint);
         }
     }
 
@@ -751,6 +1224,15 @@ public class CuteBotView extends View {
         canvas.drawCircle(cx + r * 0.36f, cy - r * 0.34f, r * 0.52f, bodyPaint);
     }
 
+    private void drawDizzyEye(Canvas canvas, float ex, float ey, float radius) {
+        mouthPaint.setStrokeWidth(Math.max(1.4f, radius * 0.26f));
+        eyeRect.set(ex - radius, ey - radius, ex + radius, ey + radius);
+        canvas.drawArc(eyeRect, 0f, 300f, false, mouthPaint);
+        float inner = radius * 0.48f;
+        eyeRect.set(ex - inner, ey - inner, ex + inner, ey + inner);
+        canvas.drawArc(eyeRect, 60f, 280f, false, mouthPaint);
+    }
+
     private void drawHappyArcEye(Canvas canvas, float ex, float ey, float eyeWidth) {
         mouthPaint.setStrokeWidth(Math.max(1.5f, eyeWidth * 0.24f));
         float halfW = eyeWidth * 0.54f;
@@ -777,21 +1259,47 @@ public class CuteBotView extends View {
         }
     }
 
+    private void drawPixelEye(Canvas canvas, float x, float y, float w, float h) {
+        canvas.drawRect(x-w*.5f, y-h*.5f, x+w*.5f, y+h*.5f, eyePaint);
+        if (eyeOpenness > .45f) {
+            canvas.drawRect(x-w*.32f, y-h*.35f, x-w*.02f, y-h*.05f, catchlightPaint);
+        }
+    }
+
     private void drawMouth(Canvas canvas, float mx, float my, float bodyRadius) {
         mouthPaint.setStrokeWidth(Math.max(1.1f, bodyRadius * 0.075f));
         float mw = bodyRadius * 0.21f;
         float mh = bodyRadius * 0.13f;
 
-        if (excitedHappy) {
+        if (excitedHappy || expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_HAPPY
+                || expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_EXCITED
+                || expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_PROUD) {
             // Big joyful smile
             mouthRect.set(mx - mw * 1.15f, my - mh * 1.1f, mx + mw * 1.15f, my + mh * 0.95f);
             canvas.drawArc(mouthRect, 15f, 150f, false, mouthPaint);
-        } else if (currentMoodTier == 3) {
+        } else if (expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_CURIOUS) {
+            // Tiny curious "o"
+            canvas.drawCircle(mx, my + mh * 0.1f, mw * 0.36f, mouthPaint);
+        } else if (expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_DIZZY) {
+            // Wavy dizzy mouth
+            mouthRect.set(mx - mw, my - mh * 0.6f, mx, my + mh * 0.6f);
+            canvas.drawArc(mouthRect, 0f, 180f, false, mouthPaint);
+            mouthRect.set(mx, my - mh * 0.6f, mx + mw, my + mh * 0.6f);
+            canvas.drawArc(mouthRect, 180f, 180f, false, mouthPaint);
+        } else if (expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_SMUG) {
+            // Playful half-smirk
+            mouthRect.set(mx - mw * 0.6f, my - mh * 0.9f, mx + mw * 1.1f, my + mh * 0.6f);
+            canvas.drawArc(mouthRect, 10f, 110f, false, mouthPaint);
+        } else if (expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_PLEADING) {
+            // Tiny sweet pleading pout
+            mouthRect.set(mx - mw * 0.72f, my - mh * 0.1f, mx + mw * 0.72f, my + mh * 1.15f);
+            canvas.drawArc(mouthRect, 205f, 130f, false, mouthPaint);
+        } else if (currentMoodTier == 3 || expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_SLEEPY) {
             canvas.drawLine(mx - mw * 0.55f, my, mx + mw * 0.55f, my, mouthPaint);
-        } else if (currentMoodTier == 2) {
+        } else if (currentMoodTier == 2 || expression == com.scrollbuddy.app.utils.MindfulLogic.EXPR_WORRIED) {
             mouthRect.set(mx - mw, my - mh * 0.2f, mx + mw, my + mh * 1.4f);
             canvas.drawArc(mouthRect, 200f, 140f, false, mouthPaint);
-        } else if (botStyle == PrefsHelper.BOT_STYLE_CAT) {
+        } else if (botStyle == PrefsHelper.BOT_STYLE_CAT || botStyle == PrefsHelper.BOT_STYLE_AXOLOTL) {
             // Cute "ω" cat mouth
             mouthRect.set(mx - mw * 1.15f, my - mh * 0.9f, mx, my + mh * 0.7f);
             canvas.drawArc(mouthRect, 10f, 160f, false, mouthPaint);
