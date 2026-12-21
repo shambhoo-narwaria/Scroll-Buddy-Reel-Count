@@ -141,11 +141,23 @@ public class MainActivity extends AppCompatActivity {
         binding.btnQuickFocus.setOnClickListener(v -> {
             boolean next = !prefsHelper.isManualFocusModeActive();
             prefsHelper.setManualFocusModeActive(next);
+            if (!next) {
+                FloatingOverlayService.hideLimitShield(this);
+            }
             updateQuickFocusButton();
             Toast.makeText(this, next ? "Focus Shield ON" : "Focus Shield OFF", Toast.LENGTH_SHORT).show();
         });
         binding.btnQuickBreak.setOnClickListener(v -> {
-            prefsHelper.startMindfulBreak(System.currentTimeMillis() + 5 * 60_000L);
+            long now = System.currentTimeMillis();
+            int remSec = com.scrollbuddy.app.utils.MindfulLogic.secondsRemaining(prefsHelper.getMindfulBreakEnd(), now);
+            if (remSec > 0) {
+                Toast.makeText(this,
+                        String.format(Locale.getDefault(), "Break already active · %d:%02d left", remSec / 60, remSec % 60),
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            prefsHelper.startMindfulBreak(now + 5 * 60_000L);
+            FloatingOverlayService.hideLimitShield(this);
             uiHandler.removeCallbacks(breakStatus);
             uiHandler.post(breakStatus);
             Toast.makeText(this, "5-minute mindful break started ✨", Toast.LENGTH_SHORT).show();
@@ -161,6 +173,9 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (prefsHelper.settlePendingExit(System.currentTimeMillis(), false)) {
+            Toast.makeText(this, "+15 Mindful Exit Spark earned! ✨", Toast.LENGTH_SHORT).show();
+        }
         uiHandler.removeCallbacks(breakStatus);
         uiHandler.post(breakStatus);
         setupDateHeader();
@@ -293,6 +308,10 @@ public class MainActivity extends AppCompatActivity {
             prefsHelper.setBotRoamingBeforeLimitEnabled(checked);
             FloatingOverlayService.refreshStyle(this);
         });
+        binding.switchBedtimeMonkMode.setOnCheckedChangeListener((button, checked) -> {
+            if (isUpdatingSwitches) return;
+            prefsHelper.setBedtimeMonkModeEnabled(checked);
+        });
         binding.btnEditLimit.setOnClickListener(v -> showEditLimitDialog());
 
         binding.switchFloatingOverlay.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -351,7 +370,11 @@ public class MainActivity extends AppCompatActivity {
             prefsHelper.setBotStyle(style);
             binding.cuteBotDashboard.setBotStyle(style);
             binding.cuteBotDashboard.reactToScroll();
+            binding.cuteBotCompanionStage.setBotStyle(style);
+            binding.cuteBotCompanionStage.reactToTap();
+            updateCompanionStageLabel();
             FloatingOverlayService.refreshStyle(this);
+            ScrollBuddyWidgetProvider.requestUpdate(this);
         });
 
         binding.switchDebugMode.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -418,6 +441,7 @@ public class MainActivity extends AppCompatActivity {
         binding.switchDebugMode.setChecked(prefsHelper.isDebugModeEnabled());
         binding.switchBotRoaming.setChecked(prefsHelper.isBotRoamingEnabled());
         binding.switchBotRoamingBeforeLimit.setChecked(prefsHelper.isBotRoamingBeforeLimitEnabled());
+        binding.switchBedtimeMonkMode.setChecked(prefsHelper.isBedtimeMonkModeEnabled());
 
         binding.switchStrictMode.setChecked(prefsHelper.isStrictModeEnabled());
         binding.switchBedtimeShield.setChecked(prefsHelper.isBedtimeScheduleEnabled());
@@ -438,14 +462,16 @@ public class MainActivity extends AppCompatActivity {
         binding.cuteBotCompanionStage.setAccessory(accessory);
         updateCompanionStageLabel();
         updateQuickFocusButton();
-        if (style == PrefsHelper.BOT_STYLE_CAT) {
+        if (style == PrefsHelper.BOT_STYLE_PEARL) {
+            binding.chipGroupBotStyle.check(R.id.chip_style_pearl);
+        } else if (style == PrefsHelper.BOT_STYLE_CAT) {
             binding.chipGroupBotStyle.check(R.id.chip_style_cat);
         } else if (style == PrefsHelper.BOT_STYLE_CYBER) {
             binding.chipGroupBotStyle.check(R.id.chip_style_cyber);
         } else if (style == PrefsHelper.BOT_STYLE_CLOUD) {
             binding.chipGroupBotStyle.check(R.id.chip_style_cloud);
         } else {
-            binding.chipGroupBotStyle.check(R.id.chip_style_pearl);
+            binding.chipGroupBotStyle.clearCheck();
         }
         isUpdatingSwitches = false;
     }
@@ -526,14 +552,16 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateMindfulStreak(List<DailyCount> records) {
         int limit = prefsHelper.getDailyLimit();
-        int streak = com.scrollbuddy.app.utils.MindfulLogic.streak(records, LocalDate.now(), limit);
+        int freezes = prefsHelper.getStreakFreezesAvailable();
+        int streak = com.scrollbuddy.app.utils.MindfulLogic.streakWithFreeze(records, LocalDate.now(), limit, freezes);
         currentStreakDays = streak;
-        binding.tvMindfulStreak.setText(streak + "d streak");
+        binding.tvMindfulStreak.setText(streak + "d streak" + (freezes > 0 ? " ❄" : ""));
         int best = com.scrollbuddy.app.utils.MindfulLogic.longestStreak(records, limit);
+        int spark = prefsHelper.getSparkPoints();
         String badges = best >= 7 ? "First Mindful Day · 3-Day Streak · 7-Day Streak · Under-Limit Champion"
                 : best >= 3 ? "First Mindful Day · 3-Day Streak"
                 : best >= 1 ? "First Mindful Day" : "Complete an under-limit day to earn your first badge";
-        binding.tvMilestones.setText("Mindful milestones\n" + badges);
+        binding.tvMilestones.setText("Mindful milestones · ✨ " + spark + " Spark · ❄ " + freezes + " Freeze\n" + badges);
         if (streak >= 3 && binding.tvMindfulStreak.getTag() == null) {
             binding.tvMindfulStreak.setTag(Boolean.TRUE);
             binding.cuteBotDashboard.reactToTap();
@@ -576,15 +604,18 @@ public class MainActivity extends AppCompatActivity {
                     String today = AppDatabase.getTodayDateString();
                     prefsHelper.resetWatchSeconds(today);
                     prefsHelper.setLastNotifiedDate("");
-                    prefsHelper.setLimitShieldSnoozeUntil(0L);
+                    prefsHelper.resetTodaySessionState(today, prefsHelper.getLogicalDayKey());
                     prefsHelper.bumpResetVersion();
                     FloatingOverlayService.hideLimitShield(this);
                     AppDatabase.databaseWriteExecutor.execute(() -> {
                         database.dailyCountDao().resetDate(today);
                         ScrollBuddyWidgetProvider.requestUpdate(getApplicationContext());
                     });
+                    uiHandler.removeCallbacks(breakStatus);
+                    uiHandler.post(breakStatus);
+                    updateDailyLimitUi(0);
                     updateWatchTimeUi();
-                    Toast.makeText(this, "Today's count & watch time reset to 0", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Today's count, timer & snoozes reset", Toast.LENGTH_SHORT).show();
                 })
                 .show();
     }
@@ -625,7 +656,12 @@ public class MainActivity extends AppCompatActivity {
         binding.cuteBotDashboard.setLimitProgress(ratio);
         binding.cuteBotCompanionStage.setLimitProgress(ratio);
         int hour = java.time.LocalTime.now().getHour();
-        int expr = com.scrollbuddy.app.utils.MindfulLogic.selectContextExpression(ratio, false, hour, currentStreakDays);
+        int energy = prefsHelper.getBotEnergy(AppDatabase.getTodayDateString());
+        binding.tvBotEnergyPill.setText("⚡ " + energy + "%");
+        binding.tvBotEnergyPill.setTextColor(energy <= 40 ? 0xFFFCA5A5 : energy <= 70 ? 0xFFFDE68A : 0xFFA7F3D0);
+        int expr = energy <= 40
+                ? com.scrollbuddy.app.utils.MindfulLogic.EXPR_SLEEPY
+                : com.scrollbuddy.app.utils.MindfulLogic.selectContextExpression(ratio, false, hour, currentStreakDays);
         binding.cuteBotDashboard.setExpression(expr);
         binding.cuteBotCompanionStage.setExpression(expr);
         binding.tvBotMood.setText(getBotMoodMessage(totalCount, ratio));

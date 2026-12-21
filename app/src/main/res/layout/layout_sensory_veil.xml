@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/sensory_veil_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#6614111F"
+    android:clickable="false"
+    android:focusable="false" />

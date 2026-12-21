@@ -148,6 +148,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
     private long lastDebugLogTime = 0L;
     private long lastShieldTriggerTime = 0L;
     private long lastRapidNudgeTime = 0L;
+    private long lastPreEntryTime = 0L;
     private long lastSeenResetVersion = -1L;
     private long shortFormTickMs = 0L;
     private boolean isInShortFormSession = false;
@@ -192,6 +193,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             isTargetAppForeground = false;
             if (!activeShortPackage.isEmpty()) {
                 activeShortPackage = "";
+                if (prefsHelper != null) prefsHelper.setLastShortExitMs(System.currentTimeMillis());
                 FloatingOverlayService.setShortSession(this, false);
             }
             lastInstagramIndex = -1;
@@ -201,6 +203,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             if (mainHandler != null) mainHandler.removeCallbacks(settleYoutube);
             updateWatchTimeSession(false);
             setPillVisible(false);
+            FloatingOverlayService.dismissPreEntryCard(this);
             if (isShieldCurrentlyShown || FloatingOverlayService.isShieldVisible) {
                 isShieldCurrentlyShown = false;
                 FloatingOverlayService.hideLimitShield(this);
@@ -209,6 +212,19 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         }
 
         isTargetAppForeground = true;
+
+        // Active real-world Mindful Break: strictly lock Instagram & YouTube until timer finishes!
+        if (prefsHelper != null && prefsHelper.isMindfulBreakActive(System.currentTimeMillis())
+                && PermissionHelper.canDrawOverlays(this)) {
+            setPillVisible(false);
+            updateWatchTimeSession(false);
+            if (!FloatingOverlayService.isShieldVisible) {
+                lastShieldTriggerTime = SystemClock.elapsedRealtime();
+                isShieldCurrentlyShown = true;
+                FloatingOverlayService.showLimitShield(this, cachedTodayTotal, prefsHelper.getDailyLimit(), true);
+            }
+            return;
+        }
 
         // While the Limit Shield is covering the video player on IG/YT, never dismiss it just because
         // the occluded video nodes aren't visible — only dismiss if the user explicitly switched tabs.
@@ -235,9 +251,38 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         boolean shortForm = (ig && isInsideInstagramReels(root)) || (yt && isInsideYoutubeShorts(root));
         boolean changed = !activeShortPackage.equals(shortForm ? pkg : "");
         if (changed) {
+            boolean wasInShort = !activeShortPackage.isEmpty();
             activeShortPackage = shortForm ? pkg : "";
             if (prefsHelper != null && prefsHelper.isFloatingOverlayEnabled()) {
                 FloatingOverlayService.setShortSession(this, shortForm);
+            }
+            if (wasInShort && !shortForm && prefsHelper != null) {
+                prefsHelper.setLastShortExitMs(System.currentTimeMillis());
+                FloatingOverlayService.dismissPreEntryCard(this);
+            }
+            if (shortForm && prefsHelper != null) {
+                // Honest Spark: credited only if the user stayed away >= 3 minutes
+                prefsHelper.settlePendingExit(System.currentTimeMillis(), true);
+                String logicalDay = prefsHelper.getLogicalDayKey();
+                int visits = prefsHelper.incrementShortVisitsToday(logicalDay);
+                long nowWall = System.currentTimeMillis();
+                long lastExit = prefsHelper.getLastShortExitMs();
+                long msSinceExit = lastExit > 0L ? (nowWall - lastExit) : -1L;
+                int hour = java.time.LocalTime.now().getHour();
+                boolean lateNight = com.scrollbuddy.app.utils.MindfulLogic.isLateNightWindow(hour);
+                long elapsed = SystemClock.elapsedRealtime();
+                if (PermissionHelper.canDrawOverlays(this)
+                        && elapsed - lastPreEntryTime > 45_000L
+                        && cachedTodayTotal < prefsHelper.getDailyLimit()
+                        && com.scrollbuddy.app.utils.MindfulLogic.shouldShowPreEntryCard(lateNight, msSinceExit)) {
+                    lastPreEntryTime = elapsed;
+                    String reason = lateNight
+                            ? String.format(Locale.getDefault(), "%02d:%02d · Wind-Down Mode",
+                                    hour, java.time.LocalTime.now().getMinute())
+                            : String.format(Locale.getDefault(), "Back %ds after closing (%d visits today)",
+                                    Math.max(1, (int) (msSinceExit / 1000L)), visits);
+                    FloatingOverlayService.showPreEntryCard(this, reason, lateNight);
+                }
             }
             lastInstagramIndex = -1;
             lastYoutubeIndex = -1;
@@ -328,7 +373,8 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
 
         // Fast-path tab clicks for zero-latency shield show/hide
         if (eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
-            if (FloatingOverlayService.isShieldVisible && isClickOnNonShortFormTab(isInstagram, event)) {
+            boolean breakLock = prefsHelper.isMindfulBreakActive(System.currentTimeMillis());
+            if (!breakLock && FloatingOverlayService.isShieldVisible && isClickOnNonShortFormTab(isInstagram, event)) {
                 isShieldCurrentlyShown = false;
                 FloatingOverlayService.hideLimitShield(this);
                 activeShortPackage = "";
@@ -468,7 +514,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         if (prefsHelper == null || !PermissionHelper.canDrawOverlays(this)) {
             return;
         }
-        if (System.currentTimeMillis() < prefsHelper.getLimitShieldSnoozeUntil()) {
+        if (prefsHelper.isSnoozeActive()) {
             return;
         }
         if (prefsHelper.isFocusOrBedtimeActiveNow()) {
@@ -618,7 +664,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             return;
         }
 
-        if (System.currentTimeMillis() < prefsHelper.getLimitShieldSnoozeUntil()) {
+        if (prefsHelper.isSnoozeActive()) {
             return;
         }
 
@@ -1361,10 +1407,10 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
 
         ScrollBuddyWidgetProvider.requestUpdate(getApplicationContext());
 
-        // Track rapid scrolling within the burst window.
+        // Track rapid scrolling within the 30s velocity window (Stage 1 Binge Burst).
         long now = SystemClock.elapsedRealtime();
         recentScrollTimestamps.addLast(now);
-        while (!recentScrollTimestamps.isEmpty() && now - recentScrollTimestamps.peekFirst() > 8_000L) {
+        while (!recentScrollTimestamps.isEmpty() && now - recentScrollTimestamps.peekFirst() > 30_000L) {
             recentScrollTimestamps.removeFirst();
         }
 
@@ -1378,26 +1424,28 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         } else if (dailyLimit >= 6 && total == warnPoint && total < dailyLimit) {
             vibratePattern();
             mainHandler.post(() -> FloatingOverlayService.showMicroBubble(
-                    getApplicationContext(), "almost at your limit"));
-        } else if (dailyLimit - total == 5 && dailyLimit > 10) {
-            vibrateTick();
+                    getApplicationContext(), (dailyLimit - total) + " Reels left in today's budget"));
+        } else if (total == dailyLimit && dailyLimit > 0) {
+            // Swipe-boundary priming: warn "Last one" instead of slamming shield mid-clip!
+            com.scrollbuddy.app.utils.HapticHelper.vibrateLowTick(this, prefsHelper, 0.7f);
             mainHandler.post(() -> FloatingOverlayService.showMicroBubble(
-                    getApplicationContext(), "only 5 scrolls left"));
-        } else if (com.scrollbuddy.app.utils.MindfulLogic.isScrollBurst(
-                recentScrollTimestamps.size(), recentScrollTimestamps.peekFirst(), now)
+                    getApplicationContext(), total + "/" + dailyLimit + " — Last one!"));
+        } else if (com.scrollbuddy.app.utils.MindfulLogic.isFastSwipeBurst(
+                new java.util.ArrayList<>(recentScrollTimestamps), now)
                 && now - lastRapidNudgeTime > 25_000L) {
             lastRapidNudgeTime = now;
-            vibratePattern();
+            com.scrollbuddy.app.utils.HapticHelper.vibrateLowTick(this, prefsHelper, 0.6f);
             mainHandler.post(() -> FloatingOverlayService.showMicroBubble(
-                    getApplicationContext(), "whoa slow down!"));
+                    getApplicationContext(), "Fast-forwarding clips — anything worth watching?"));
         }
 
         int appLimit = isInstagram ? prefsHelper.getInstagramLimit() : prefsHelper.getYoutubeLimit();
         int appCount = isInstagram ? cachedIgCount : cachedYtCount;
-        boolean hitAppLimit = appLimit > 0 && appCount >= appLimit;
-        boolean hitCombinedLimit = dailyLimit > 0 && total >= dailyLimit;
+        // Fire shield cleanly on the swipe PAST the final budgeted reel (total > limit)
+        boolean hitAppLimit = appLimit > 0 && appCount > appLimit;
+        boolean hitCombinedLimit = dailyLimit > 0 && total > dailyLimit;
 
-        if (hitCombinedLimit) {
+        if (dailyLimit > 0 && total >= dailyLimit) {
             if (!today.equals(prefsHelper.getLastNotifiedDate())) {
                 prefsHelper.setLastNotifiedDate(today);
                 NotificationHelper.showDailyLimitNotification(
@@ -1406,6 +1454,23 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         }
 
         if (hitAppLimit || hitCombinedLimit) {
+            // Finite micro-snooze countdown: consume 1 granted reel per swipe!
+            if (prefsHelper.isSnoozeActive()) {
+                int remaining = prefsHelper.consumeSnoozeReel();
+                if (remaining == 1) {
+                    // Good Vibrations 100-100-100ms final-reel primer!
+                    com.scrollbuddy.app.utils.HapticHelper.vibrateFinalReelDoublePulse(this, prefsHelper);
+                    mainHandler.post(() -> FloatingOverlayService.showMicroBubble(
+                            getApplicationContext(), "Last Reel — shield up next swipe!"));
+                    return;
+                }
+                if (remaining > 0) {
+                    return;
+                }
+                // Extra reels used up — clear time snooze & veil so shield pops right back up!
+                prefsHelper.setLimitShieldSnoozeUntil(0L);
+                prefsHelper.setActiveVeilMode(0);
+            }
             if (prefsHelper.isLimitShieldEnabled()
                     && PermissionHelper.canDrawOverlays(this)
                     && System.currentTimeMillis() >= prefsHelper.getLimitShieldSnoozeUntil()) {

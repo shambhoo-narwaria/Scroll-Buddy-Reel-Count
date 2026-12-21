@@ -49,6 +49,10 @@ public class FloatingOverlayService extends Service {
     public static final String ACTION_REFRESH_STYLE = "com.scrollbuddy.app.action.REFRESH_STYLE";
     private static final String ACTION_SHORT_SESSION = "com.scrollbuddy.app.action.SHORT_SESSION";
     private static final String EXTRA_SESSION = "session_active";
+    private static final String ACTION_SHOW_PRE_ENTRY = "com.scrollbuddy.app.action.SHOW_PRE_ENTRY";
+    private static final String ACTION_DISMISS_PRE_ENTRY = "com.scrollbuddy.app.action.DISMISS_PRE_ENTRY";
+    private static final String EXTRA_PRE_ENTRY_REASON = "extra_pre_entry_reason";
+    private static final String EXTRA_PRE_ENTRY_LATE_NIGHT = "extra_pre_entry_late_night";
 
     private static final String EXTRA_TOTAL_COUNT = "extra_total_count";
     private static final String EXTRA_DAILY_LIMIT = "extra_daily_limit";
@@ -133,6 +137,7 @@ public class FloatingOverlayService extends Service {
     private boolean isBotOutside = false;
     private boolean catchHold = false;
     private final Runnable chainRunnable = this::runChainedRoutine;
+    private final Runnable roamCatchTimeoutRunnable = this::forceReturnBotToIsland;
     private ValueAnimator islandGlideAnimator;
     private final Runnable roamScheduler = this::maybeStartRoamingRoutine;
     private final Runnable breakTicker = new Runnable() {
@@ -147,6 +152,15 @@ public class FloatingOverlayService extends Service {
                 return;
             }
             prefsHelper.settleMindfulBreak(now);
+            boolean snoozeOn = prefsHelper.isSnoozeActive();
+            int reelsLeft = snoozeOn ? prefsHelper.getSnoozeReelsRemaining() : 0;
+            if (reelsLeft > 0) {
+                limitChipText.setText(reelsLeft + " left");
+                limitChipText.setTextColor(0xFFFCD34D);
+                mainHandler.postDelayed(this, 1000L);
+                return;
+            }
+            hideSensoryVeil();
             int snoozeSec = com.scrollbuddy.app.utils.MindfulLogic.secondsRemaining(prefsHelper.getLimitShieldSnoozeUntil(), now);
             if (snoozeSec > 0) {
                 limitChipText.setText(String.format(Locale.getDefault(), "%d:%02d snooze", snoozeSec / 60, snoozeSec % 60));
@@ -167,9 +181,23 @@ public class FloatingOverlayService extends Service {
 
     // Mindful Limit Shield views
     private View shieldView;
+    private WindowManager.LayoutParams shieldParams;
     private CuteBotView shieldBotView;
     private View shieldRing;
     private ValueAnimator breathingAnimator;
+    private ValueAnimator holdUnlockAnimator;
+    private ValueAnimator emergencyHoldAnimator;
+    private Runnable shieldBreakTicker;
+    private Runnable shieldSnoozeRevealRunnable;
+    private boolean shieldInCooldownWall = false;
+    private String pendingSnoozeLabel = "Unlock a few more reels";
+
+    // Stage 0 Pre-Entry Card & Localized Sensory Dampening Veil
+    private View preEntryView;
+    private boolean isPreEntryAdded = false;
+    private Runnable preEntryUnlockRunnable;
+    private View sensoryVeilView;
+    private boolean isVeilAdded = false;
     private final android.content.BroadcastReceiver screenReceiver = new android.content.BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction()) && breathingAnimator != null) {
@@ -177,6 +205,8 @@ public class FloatingOverlayService extends Service {
             }
             if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
                 cancelRoamingImmediately();
+                hideSensoryVeil();
+                dismissPreEntryOverlay();
                 if (accentAnimator != null) accentAnimator.cancel();
             } else if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
                 scheduleNextRoamCheck(currentRoamInitialDelayMs());
@@ -239,7 +269,11 @@ public class FloatingOverlayService extends Service {
             updatePillAccent(ratio);
             if (limitChipText != null) {
                 long nowMs = System.currentTimeMillis();
-                if (prefsHelper.getMindfulBreakEnd() <= nowMs && prefsHelper.getLimitShieldSnoozeUntil() <= nowMs) {
+                int reelsLeft = prefsHelper.isSnoozeActive() ? prefsHelper.getSnoozeReelsRemaining() : 0;
+                if (reelsLeft > 0) {
+                    limitChipText.setText(reelsLeft + " left");
+                    limitChipText.setTextColor(0xFFFCD34D);
+                } else if (prefsHelper.getMindfulBreakEnd() <= nowMs && prefsHelper.getLimitShieldSnoozeUntil() <= nowMs) {
                     limitChipText.setText(total + "/" + limit);
                     if (ratio >= 1.0f) {
                         limitChipText.setTextColor(0xFFFCA5A5);
@@ -267,6 +301,19 @@ public class FloatingOverlayService extends Service {
         Intent intent = new Intent(context, FloatingOverlayService.class)
                 .setAction(ACTION_SHORT_SESSION).putExtra(EXTRA_SESSION, active);
         try { context.startService(intent); } catch (IllegalStateException | SecurityException ignored) {}
+    }
+
+    public static void showPreEntryCard(Context context, String reason, boolean lateNight) {
+        if (!PermissionHelper.canDrawOverlays(context)) return;
+        Intent intent = new Intent(context, FloatingOverlayService.class)
+                .setAction(ACTION_SHOW_PRE_ENTRY)
+                .putExtra(EXTRA_PRE_ENTRY_REASON, reason)
+                .putExtra(EXTRA_PRE_ENTRY_LATE_NIGHT, lateNight);
+        try { context.startService(intent); } catch (IllegalStateException | SecurityException ignored) {}
+    }
+
+    public static void dismissPreEntryCard(Context context) {
+        sendAction(context, ACTION_DISMISS_PRE_ENTRY);
     }
 
     public static void stopOverlay(Context context) {
@@ -378,9 +425,24 @@ public class FloatingOverlayService extends Service {
             shortSession = active;
             if (!active) {
                 cancelRoamingImmediately();
+                hideSensoryVeil();
+                dismissPreEntryOverlay();
             } else {
                 scheduleNextRoamCheck(currentRoamInitialDelayMs());
+                if (isSnoozedNow() && prefsHelper.getActiveVeilMode() > 0) {
+                    showSensoryVeil(prefsHelper.getActiveVeilMode());
+                }
             }
+            return START_STICKY;
+        }
+        if (ACTION_SHOW_PRE_ENTRY.equals(action)) {
+            String reason = intent.getStringExtra(EXTRA_PRE_ENTRY_REASON);
+            boolean lateNight = intent.getBooleanExtra(EXTRA_PRE_ENTRY_LATE_NIGHT, false);
+            presentPreEntryOverlay(reason, lateNight);
+            return START_STICKY;
+        }
+        if (ACTION_DISMISS_PRE_ENTRY.equals(action)) {
+            dismissPreEntryOverlay();
             return START_STICKY;
         }
 
@@ -485,7 +547,7 @@ public class FloatingOverlayService extends Service {
     }
 
     private boolean isSnoozedNow() {
-        return prefsHelper != null && System.currentTimeMillis() < prefsHelper.getLimitShieldSnoozeUntil();
+        return prefsHelper != null && prefsHelper.isSnoozeActive();
     }
 
     private boolean isAnyRoamingEnabled() {
@@ -607,10 +669,12 @@ public class FloatingOverlayService extends Service {
                 roamingActionsView.setVisibility(View.VISIBLE);
             }
             // Auto-return to island if user doesn't tap an action within 6s
-            mainHandler.postDelayed(this::forceReturnBotToIsland, 6000L);
+            mainHandler.removeCallbacks(roamCatchTimeoutRunnable);
+            mainHandler.postDelayed(roamCatchTimeoutRunnable, 6000L);
         });
 
         roamingView.findViewById(R.id.btn_roam_done).setOnClickListener(v -> {
+            mainHandler.removeCallbacks(roamCatchTimeoutRunnable);
             cancelRoamingImmediately();
             Intent homeIntent = new Intent(Intent.ACTION_MAIN);
             homeIntent.addCategory(Intent.CATEGORY_HOME);
@@ -622,6 +686,7 @@ public class FloatingOverlayService extends Service {
         });
 
         roamingView.findViewById(R.id.btn_roam_back).setOnClickListener(v -> {
+            mainHandler.removeCallbacks(roamCatchTimeoutRunnable);
             roamCooldownUntil = android.os.SystemClock.elapsedRealtime() + 45_000L;
             forceReturnBotToIsland();
         });
@@ -1283,6 +1348,7 @@ public class FloatingOverlayService extends Service {
 
     private void forceReturnBotToIsland() {
         mainHandler.removeCallbacks(chainRunnable);
+        mainHandler.removeCallbacks(roamCatchTimeoutRunnable);
         catchHold = false;
         if (!isRoamingActive || !isRoamingAdded || roamingView == null || roamingParams == null) {
             cancelRoamingImmediately();
@@ -1323,6 +1389,7 @@ public class FloatingOverlayService extends Service {
     private void cancelRoamingImmediately() {
         mainHandler.removeCallbacks(roamScheduler);
         mainHandler.removeCallbacks(chainRunnable);
+        mainHandler.removeCallbacks(roamCatchTimeoutRunnable);
         isBotOutside = false;
         catchHold = false;
         routinesSinceReturn = 0;
@@ -1373,24 +1440,105 @@ public class FloatingOverlayService extends Service {
         View card = shieldView.findViewById(R.id.shield_card);
         shieldBotView = shieldView.findViewById(R.id.cute_bot_shield);
         shieldRing = shieldView.findViewById(R.id.shield_breath_ring);
+        TextView explainBanner = shieldView.findViewById(R.id.tv_shield_explain_banner);
         TextView countChip = shieldView.findViewById(R.id.tv_shield_count_chip);
+        TextView energyChip = shieldView.findViewById(R.id.tv_shield_energy_chip);
         TextView titleView = shieldView.findViewById(R.id.tv_shield_title);
         TextView messageView = shieldView.findViewById(R.id.tv_shield_message);
         TextView alternativeView = shieldView.findViewById(R.id.tv_shield_alternative);
         View takeBreakBtn = shieldView.findViewById(R.id.btn_shield_take_break);
         TextView breatheBtn = shieldView.findViewById(R.id.btn_shield_breathe);
         TextView snoozeBtn = shieldView.findViewById(R.id.btn_shield_snooze);
+        View challengeBox = shieldView.findViewById(R.id.shield_snooze_challenge_box);
+        TextView challengePrompt = shieldView.findViewById(R.id.tv_challenge_prompt);
+        TextView holdUnlockBtn = shieldView.findViewById(R.id.btn_shield_hold_unlock);
+        View typingContainer = shieldView.findViewById(R.id.challenge_typing_container);
+        TextView typingTarget = shieldView.findViewById(R.id.tv_typing_target_phrase);
+        android.widget.EditText typingInput = shieldView.findViewById(R.id.et_challenge_affirmation);
+        View swipeContainer = shieldView.findViewById(R.id.challenge_swipe_container);
+        TextView swipeLabel = shieldView.findViewById(R.id.tv_swipe_commitment);
+        android.widget.SeekBar swipeSeek = shieldView.findViewById(R.id.seek_challenge_swipe);
+        View escapeValvesBox = shieldView.findViewById(R.id.shield_escape_valves_box);
+        TextView specificPassBtn = shieldView.findViewById(R.id.btn_specific_reel_pass);
+        TextView emergencyHoldBtn = shieldView.findViewById(R.id.btn_emergency_hold_30s);
+        TextView[] challengeOpts = new TextView[]{
+                shieldView.findViewById(R.id.btn_challenge_opt_1),
+                shieldView.findViewById(R.id.btn_challenge_opt_2),
+                shieldView.findViewById(R.id.btn_challenge_opt_3),
+                shieldView.findViewById(R.id.btn_challenge_opt_4)
+        };
+
+        // 5:00 AM logical day key stops midnight reset gaming
+        String logicalDay = prefsHelper.getLogicalDayKey();
+        String today = AppDatabase.getTodayDateString();
+        int botEnergy = prefsHelper.getBotEnergy(today);
+        int snoozesUsed = prefsHelper.getSnoozesUsedToday(logicalDay);
+        int hourNow = java.time.LocalTime.now().getHour();
+        boolean lateNight = com.scrollbuddy.app.utils.MindfulLogic.isLateNightWindow(hourNow);
+        if (explainBanner != null) {
+            if (lateNight) {
+                explainBanner.setText(String.format(Locale.getDefault(),
+                        "%02d:%02d · Wind-Down Mode active", hourNow, java.time.LocalTime.now().getMinute()));
+                explainBanner.setVisibility(View.VISIBLE);
+            } else if (snoozesUsed > 0) {
+                explainBanner.setText(String.format(Locale.getDefault(),
+                        "Snooze %d of %d used · %d visits today",
+                        snoozesUsed, com.scrollbuddy.app.utils.MindfulLogic.MAX_DAILY_SNOOZES,
+                        Math.max(1, prefsHelper.getShortVisitsToday(logicalDay))));
+                explainBanner.setVisibility(View.VISIBLE);
+            }
+        }
+        if (energyChip != null) {
+            energyChip.setText(String.format(Locale.getDefault(),
+                    "⚡ %d%% · %d/%d unlocks",
+                    botEnergy, snoozesUsed, com.scrollbuddy.app.utils.MindfulLogic.MAX_DAILY_SNOOZES));
+            energyChip.setTextColor(botEnergy <= 40 ? 0xFFFCA5A5 : botEnergy <= 70 ? 0xFFFCD34D : 0xFFA7F3D0);
+        }
 
         int safeLimit = Math.max(1, dailyLimit);
         int idx = prefsHelper.nextShieldMessageIndex(SHIELD_PROMPTS.length);
         String[] prompt = SHIELD_PROMPTS[idx];
 
-        if (isFocusMode) {
+        boolean breakActive = prefsHelper.isMindfulBreakActive(System.currentTimeMillis());
+        if (breakActive) {
+            int remSec = com.scrollbuddy.app.utils.MindfulLogic.secondsRemaining(
+                    prefsHelper.getMindfulBreakEnd(), System.currentTimeMillis());
+            countChip.setText(String.format(Locale.getDefault(),
+                    "⏳ Break lock · %d:%02d left", remSec / 60, remSec % 60));
+            countChip.setTextColor(0xFFA7F3D0);
+            titleView.setText("Real-world break in progress 🌿");
+            messageView.setText("Instagram & YouTube are locked until your break finishes. Enjoy the moment — CuteBot recharges +20% ⚡ when done!");
+            ((TextView) takeBreakBtn).setText("Return Home & Finish Break ✨");
+            takeBreakBtn.setBackgroundResource(R.drawable.bg_shield_primary_btn);
+            ((TextView) takeBreakBtn).setTextColor(0xFFFFFFFF);
+            shieldView.findViewById(R.id.btn_shield_timed_break).setVisibility(View.GONE);
+            shieldView.findViewById(R.id.btn_shield_short_break).setVisibility(View.GONE);
+            snoozeBtn.setVisibility(View.GONE);
+            challengeBox.setVisibility(View.GONE);
+            breatheBtn.setVisibility(View.GONE);
+            shieldBreakTicker = new Runnable() {
+                @Override public void run() {
+                    if (!isShieldAdded || shieldView == null) return;
+                    long now = System.currentTimeMillis();
+                    int left = com.scrollbuddy.app.utils.MindfulLogic.secondsRemaining(
+                            prefsHelper.getMindfulBreakEnd(), now);
+                    if (left > 0) {
+                        countChip.setText(String.format(Locale.getDefault(),
+                                "⏳ Break lock · %d:%02d left", left / 60, left % 60));
+                        mainHandler.postDelayed(this, 1000L);
+                    } else {
+                        prefsHelper.settleMindfulBreak(now);
+                        dismissLimitShield();
+                    }
+                }
+            };
+            mainHandler.postDelayed(shieldBreakTicker, 1000L);
+        } else if (isFocusMode) {
             countChip.setText("Focus / Bedtime Shield Active");
             titleView.setText("Focus time — Reels & Shorts are resting");
             messageView.setText("Your Focus or Bedtime schedule is active right now. Switch tabs to use other parts of the app, or take a mindful break.");
         } else {
-            countChip.setText(String.format(Locale.getDefault(), "%d / %d scrolls today", totalCount, safeLimit));
+            countChip.setText(String.format(Locale.getDefault(), "%d / %d today", totalCount, safeLimit));
             titleView.setText(prompt[0]);
             messageView.setText(formatShieldMessage(idx, prompt[1], totalCount, safeLimit));
         }
@@ -1405,17 +1553,16 @@ public class FloatingOverlayService extends Service {
         shieldBotView.setBotStyle(prefsHelper.getBotStyle());
         shieldBotView.setAccessory(prefsHelper.getBotAccessory());
         shieldBotView.setLimitProgress(1.0f);
+        shieldBotView.setExpression(botEnergy <= 40
+                ? com.scrollbuddy.app.utils.MindfulLogic.EXPR_SLEEPY
+                : com.scrollbuddy.app.utils.MindfulLogic.EXPR_PLEADING);
         shieldBotView.setOnClickListener(v -> shieldBotView.reactToTap());
 
         boolean strictMode = prefsHelper.isStrictModeEnabled();
-        if (strictMode) {
-            shieldView.findViewById(R.id.btn_shield_timed_break).setEnabled(false);
-            shieldView.findViewById(R.id.btn_shield_short_break).setEnabled(false);
-            shieldView.findViewById(R.id.btn_shield_timed_break).setAlpha(.55f);
-            shieldView.findViewById(R.id.btn_shield_short_break).setAlpha(.55f);
+        if (strictMode && !breakActive) {
             snoozeBtn.setText("Complete 10s breath to unlock snooze");
             snoozeBtn.setEnabled(false);
-            snoozeBtn.setAlpha(0.55f);
+            snoozeBtn.setAlpha(0.50f);
         }
 
         breatheBtn.setOnClickListener(v -> startGuidedBreathing(breatheBtn, snoozeBtn));
@@ -1423,6 +1570,9 @@ public class FloatingOverlayService extends Service {
         shieldView.findViewById(R.id.btn_shield_short_break).setOnClickListener(v -> startTimedBreak(60_000L));
 
         takeBreakBtn.setOnClickListener(v -> {
+            if (!breakActive) {
+                rewardMindfulExit(today);
+            }
             dismissLimitShield();
             Intent homeIntent = new Intent(Intent.ACTION_MAIN);
             homeIntent.addCategory(Intent.CATEGORY_HOME);
@@ -1433,24 +1583,47 @@ public class FloatingOverlayService extends Service {
             }
         });
 
-        snoozeBtn.setOnClickListener(v -> {
-            if (!snoozeBtn.isEnabled()) {
-                return;
+        // Escalating Friction Ladder (only when not in a hard real-world Break Lock)
+        if (!breakActive) {
+            // Polymorphic ghost-link placement (left / center / right) defeats thumb autopilot
+            int align = prefsHelper.nextPolymorphicAlignment();
+            android.widget.LinearLayout.LayoutParams slp =
+                    (android.widget.LinearLayout.LayoutParams) snoozeBtn.getLayoutParams();
+            if (slp != null) {
+                slp.gravity = align == 0 ? Gravity.START : align == 1 ? Gravity.CENTER_HORIZONTAL : Gravity.END;
+                snoozeBtn.setLayoutParams(slp);
             }
-            long nowMs = System.currentTimeMillis();
-            snoozeStartedAtMs = nowMs;
-            prefsHelper.setLimitShieldSnoozeUntil(nowMs + SNOOZE_DURATION_MS);
-            dismissLimitShield();
-            // Start live snooze countdown in pill and launch playful roaming shortly
-            mainHandler.removeCallbacks(breakTicker);
-            mainHandler.post(breakTicker);
-            roamCooldownUntil = 0L;
-            scheduleNextRoamCheck(4500L);
-        });
+            configureEscalatingSnoozeUi(
+                    today, logicalDay, snoozesUsed, lateNight, strictMode, snoozeBtn,
+                    challengeBox, challengePrompt, holdUnlockBtn, challengeOpts,
+                    typingContainer, typingTarget, typingInput,
+                    swipeContainer, swipeLabel, swipeSeek,
+                    escapeValvesBox, specificPassBtn, emergencyHoldBtn);
+            View cancelChallenge = shieldView.findViewById(R.id.btn_challenge_cancel);
+            if (cancelChallenge != null) {
+                cancelChallenge.setOnClickListener(v -> setChallengeMode(false));
+            }
+            // Encourage taking a break first: keep the muted snooze link hidden for 3 seconds
+            snoozeBtn.setVisibility(View.INVISIBLE);
+            snoozeBtn.setAlpha(0f);
+            if (shieldSnoozeRevealRunnable != null) {
+                mainHandler.removeCallbacks(shieldSnoozeRevealRunnable);
+            }
+            shieldSnoozeRevealRunnable = () -> {
+                shieldSnoozeRevealRunnable = null;
+                if (!isShieldAdded || shieldView == null) return;
+                if (challengeBox.getVisibility() == View.VISIBLE) return;
+                snoozeBtn.setVisibility(View.VISIBLE);
+                snoozeBtn.animate().alpha(snoozeBtn.isEnabled() ? 0.68f : 0.45f).setDuration(350L).start();
+            };
+            mainHandler.postDelayed(shieldSnoozeRevealRunnable, 3000L);
+        }
 
-        int shieldHeight = computeShieldHeightPx();
+        int shieldHeight = breakActive
+                ? WindowManager.LayoutParams.MATCH_PARENT
+                : computeShieldHeightPx();
 
-        WindowManager.LayoutParams shieldParams = new WindowManager.LayoutParams(
+        shieldParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 shieldHeight,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -1463,6 +1636,8 @@ public class FloatingOverlayService extends Service {
         shieldParams.y = 0;
 
         try {
+            hideSensoryVeil();
+            dismissPreEntryOverlay();
             windowManager.addView(shieldView, shieldParams);
             isShieldAdded = true;
             isShieldVisible = true;
@@ -1486,7 +1661,587 @@ public class FloatingOverlayService extends Service {
         }
     }
 
+    /**
+     * Focused challenge mode: while a friction task is running, hide the break buttons and info
+     * so exactly ONE task is on screen (no competing taps). Cancel restores everything.
+     */
+    private void setChallengeMode(boolean on) {
+        if (shieldView == null) return;
+        if (on && shieldSnoozeRevealRunnable != null) {
+            mainHandler.removeCallbacks(shieldSnoozeRevealRunnable);
+            shieldSnoozeRevealRunnable = null;
+        }
+        View actions = shieldView.findViewById(R.id.shield_actions_group);
+        View info = shieldView.findViewById(R.id.shield_info_group);
+        View box = shieldView.findViewById(R.id.shield_snooze_challenge_box);
+        View snooze = shieldView.findViewById(R.id.btn_shield_snooze);
+        if (actions != null) actions.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (info != null) info.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (box != null) box.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (snooze != null) {
+            snooze.setVisibility(on ? View.GONE : View.VISIBLE);
+            if (!on) snooze.setAlpha(snooze.isEnabled() ? 0.68f : 0.45f);
+        }
+        if (!on) {
+            if (holdUnlockAnimator != null) holdUnlockAnimator.cancel();
+            if (shieldRing != null) {
+                shieldRing.setScaleX(1f);
+                shieldRing.setScaleY(1f);
+            }
+            setShieldFocusableForTyping(false);
+            int[] hide = {R.id.btn_shield_hold_unlock, R.id.challenge_typing_container,
+                    R.id.challenge_swipe_container};
+            for (int id : hide) {
+                View v = shieldView.findViewById(id);
+                if (v != null) v.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private void setShieldFocusableForTyping(boolean focusable) {
+        if (!isShieldAdded || shieldView == null || shieldParams == null || windowManager == null) return;
+        if (focusable) {
+            shieldParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            shieldParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN;
+        } else {
+            shieldParams.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        }
+        try {
+            windowManager.updateViewLayout(shieldView, shieldParams);
+        } catch (IllegalArgumentException ignored) {
+        }
+    }
+
+    private void rewardMindfulExit(String today) {
+        // Honest metrics: Spark is only paid after >= 3 minutes away (no 5-second bounce padding)
+        prefsHelper.markPendingExit(System.currentTimeMillis());
+        prefsHelper.setLastShortExitMs(System.currentTimeMillis());
+        com.scrollbuddy.app.utils.HapticHelper.vibrateSparkExitChime(this, prefsHelper);
+        android.widget.Toast.makeText(this,
+                "Nice choice! +" + com.scrollbuddy.app.utils.MindfulLogic.SPARK_EXIT_REWARD
+                        + " Spark arrives after 3 min away ✨",
+                android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void configureEscalatingSnoozeUi(
+            String today,
+            String logicalDay,
+            int snoozesUsed,
+            boolean lateNight,
+            boolean strictMode,
+            TextView snoozeBtn,
+            View challengeBox,
+            TextView challengePrompt,
+            TextView holdUnlockBtn,
+            TextView[] challengeOpts,
+            View typingContainer,
+            TextView typingTarget,
+            android.widget.EditText typingInput,
+            View swipeContainer,
+            TextView swipeLabel,
+            android.widget.SeekBar swipeSeek,
+            View escapeValvesBox,
+            TextView specificPassBtn,
+            TextView emergencyHoldBtn
+    ) {
+        long nowMs = System.currentTimeMillis();
+        long wallUntil = prefsHelper.getSnoozeCooldownWallUntil();
+        int stage = com.scrollbuddy.app.utils.MindfulLogic.snoozeFrictionStage(snoozesUsed);
+
+        if (stage >= 3 && wallUntil > nowMs) {
+            shieldInCooldownWall = true;
+            int minsLeft = Math.max(1, (int) ((wallUntil - nowMs + 59_999L) / 60_000L));
+            snoozeBtn.setText(String.format(Locale.getDefault(),
+                    "CuteBot recharging · %dm cooldown left", minsLeft));
+            snoozeBtn.setEnabled(false);
+            snoozeBtn.setAlpha(0.55f);
+            com.scrollbuddy.app.utils.HapticHelper.vibrateSoftThud(this, prefsHelper);
+
+            // Stage 5 Anti-Uninstall Escape Valves (Specific-Reel Pass 2x/wk + 30s Hold Override)
+            if (escapeValvesBox != null) {
+                escapeValvesBox.setVisibility(View.VISIBLE);
+                int passesUsed = prefsHelper.getSpecificReelPassesUsedThisWeek();
+                int passesLeft = Math.max(0, com.scrollbuddy.app.utils.MindfulLogic.MAX_WEEKLY_SPECIFIC_REEL_PASSES - passesUsed);
+                if (specificPassBtn != null) {
+                    if (passesLeft > 0) {
+                        specificPassBtn.setVisibility(View.VISIBLE);
+                        specificPassBtn.setText("Friend sent 1 specific Reel (" + passesLeft + " left this week)");
+                        specificPassBtn.setOnClickListener(v -> {
+                            prefsHelper.incrementSpecificReelPassesUsedThisWeek();
+                            grantMicroSnooze(today, logicalDay, 1, 1, false, lateNight ? 3 : 1);
+                        });
+                    } else {
+                        specificPassBtn.setVisibility(View.GONE);
+                    }
+                }
+                if (emergencyHoldBtn != null) {
+                    // Bedtime Monk Mode hides the 30s override during 11PM-6AM
+                    if (lateNight && prefsHelper.isBedtimeMonkModeEnabled()) {
+                        emergencyHoldBtn.setVisibility(View.GONE);
+                    } else {
+                        emergencyHoldBtn.setVisibility(View.VISIBLE);
+                        emergencyHoldBtn.setOnTouchListener((v, ev) -> {
+                            switch (ev.getActionMasked()) {
+                                case MotionEvent.ACTION_DOWN:
+                                    if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                                    if (emergencyHoldAnimator != null) emergencyHoldAnimator.cancel();
+                                    emergencyHoldAnimator = ValueAnimator.ofFloat(0f, 30f);
+                                    emergencyHoldAnimator.setDuration(30_000L);
+                                    emergencyHoldAnimator.setInterpolator(new android.view.animation.LinearInterpolator());
+                                    emergencyHoldAnimator.addUpdateListener(a -> {
+                                        float sec = (float) a.getAnimatedValue();
+                                        int rem = Math.max(1, 30 - (int) sec);
+                                        emergencyHoldBtn.setText("Holding override... " + rem + "s");
+                                        if (sec >= 30f) {
+                                            a.cancel();
+                                            prefsHelper.setSnoozeCooldownWallUntil(0L);
+                                            grantMicroSnooze(today, logicalDay, 2, 2, false, lateNight ? 3 : 2);
+                                        }
+                                    });
+                                    emergencyHoldAnimator.start();
+                                    return true;
+                                case MotionEvent.ACTION_UP:
+                                case MotionEvent.ACTION_CANCEL:
+                                    if (emergencyHoldAnimator != null && emergencyHoldAnimator.isRunning()) {
+                                        emergencyHoldAnimator.cancel();
+                                        emergencyHoldBtn.setText("Need to override? Press & Hold 30s");
+                                    }
+                                    return true;
+                                default:
+                                    return false;
+                            }
+                        });
+                    }
+                }
+            }
+            return;
+        }
+
+        // Late-Night JITAI skips stimulating cognitive typing -> straight to calming 10s Sigh (2 dimmed reels)
+        shieldInCooldownWall = false;
+        final int effectiveStage = lateNight ? 1 : (stage >= 3 ? 2 : stage);
+        final int grantReels = lateNight ? 2
+                : (effectiveStage == 1
+                        ? com.scrollbuddy.app.utils.MindfulLogic.SNOOZE_1_REELS
+                        : com.scrollbuddy.app.utils.MindfulLogic.SNOOZE_2_REELS);
+
+        final String snoozeLabel = effectiveStage == 1
+                ? "Unlock " + grantReels + " reels (10s breath)"
+                : "Unlock " + grantReels + " dimmed reels (check-in)";
+        pendingSnoozeLabel = snoozeLabel;
+        if (!strictMode) {
+            snoozeBtn.setText(snoozeLabel);
+        }
+
+        snoozeBtn.setOnClickListener(v -> {
+            if (!snoozeBtn.isEnabled()) return;
+            setChallengeMode(true);
+            if (effectiveStage == 1) {
+                setupStage1HoldAndReason(today, logicalDay, grantReels, lateNight,
+                        challengePrompt, holdUnlockBtn, challengeOpts, typingContainer, swipeContainer);
+            } else {
+                setupStage2SemanticChallenge(today, logicalDay, grantReels,
+                        challengePrompt, holdUnlockBtn, challengeOpts,
+                        typingContainer, typingTarget, typingInput,
+                        swipeContainer, swipeLabel, swipeSeek);
+            }
+        });
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void setupStage1HoldAndReason(
+            String today,
+            String logicalDay,
+            int grantReels,
+            boolean lateNight,
+            TextView prompt,
+            TextView holdBtn,
+            TextView[] opts,
+            View typingContainer,
+            View swipeContainer
+    ) {
+        if (typingContainer != null) typingContainer.setVisibility(View.GONE);
+        if (swipeContainer != null) swipeContainer.setVisibility(View.GONE);
+        final String[] reasons = {"Bored", "Stressed", "Specific", "Habit"};
+        prompt.setText("Pick your trigger, then HOLD CuteBot for 1 slow sigh (10s)");
+        holdBtn.setVisibility(View.GONE);
+
+        for (int i = 0; i < opts.length; i++) {
+            final int idx = i;
+            opts[i].setVisibility(View.VISIBLE);
+            opts[i].setText(reasons[i]);
+            opts[i].setAlpha(0.85f);
+            opts[i].setOnClickListener(v -> {
+                prefsHelper.recordSnoozeReason(reasons[idx]);
+                for (int j = 0; j < opts.length; j++) {
+                    opts[j].setAlpha(j == idx ? 1.0f : 0.45f);
+                }
+                holdBtn.setVisibility(View.VISIBLE);
+                holdBtn.setText("PRESS & HOLD 10s (Inhale → Top-off → Exhale)");
+            });
+        }
+
+        holdBtn.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    // Stop the ScrollView from stealing the 10s hold when the finger drifts
+                    if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                    if (holdUnlockAnimator != null) holdUnlockAnimator.cancel();
+                    final boolean[] cuedInhale = {false};
+                    final boolean[] cuedTopOff = {false};
+                    holdUnlockAnimator = ValueAnimator.ofFloat(0f, 10f);
+                    holdUnlockAnimator.setDuration(10_000L);
+                    holdUnlockAnimator.setInterpolator(new android.view.animation.LinearInterpolator());
+                    holdUnlockAnimator.addUpdateListener(a -> {
+                        float sec = (float) a.getAnimatedValue();
+                        if (sec < 3.0f) {
+                            if (!cuedInhale[0]) {
+                                cuedInhale[0] = true;
+                                com.scrollbuddy.app.utils.HapticHelper.vibrateLowTick(this, prefsHelper, 0.45f);
+                            }
+                            holdBtn.setText("Inhale slowly... " + Math.max(1, 3 - (int) sec) + "s");
+                            if (shieldRing != null) {
+                                float s = 0.90f + 0.22f * (sec / 3.0f);
+                                shieldRing.setScaleX(s);
+                                shieldRing.setScaleY(s);
+                            }
+                        } else if (sec < 4.5f) {
+                            if (!cuedTopOff[0]) {
+                                cuedTopOff[0] = true;
+                                com.scrollbuddy.app.utils.HapticHelper.vibrateSighTopOff(this, prefsHelper);
+                            }
+                            holdBtn.setText("Brief top-off inhale...");
+                            if (shieldRing != null) {
+                                shieldRing.setScaleX(1.18f);
+                                shieldRing.setScaleY(1.18f);
+                            }
+                        } else if (sec < 10f) {
+                            int rem = Math.max(1, 10 - (int) sec);
+                            holdBtn.setText("Long calm exhale... " + rem + "s");
+                            if (shieldRing != null) {
+                                float p = (sec - 4.5f) / 5.5f;
+                                float s = 1.18f - 0.28f * p;
+                                shieldRing.setScaleX(s);
+                                shieldRing.setScaleY(s);
+                            }
+                        } else {
+                            a.cancel();
+                            com.scrollbuddy.app.utils.HapticHelper.vibrateSoftThud(this, prefsHelper);
+                            grantMicroSnooze(today, logicalDay, grantReels, 1, lateNight, lateNight ? 3 : 1);
+                        }
+                    });
+                    holdUnlockAnimator.start();
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (holdUnlockAnimator != null && holdUnlockAnimator.isRunning()) {
+                        holdUnlockAnimator.cancel();
+                        holdBtn.setText("Let go! Press & HOLD full 10s sigh");
+                        if (shieldRing != null) {
+                            shieldRing.setScaleX(1f);
+                            shieldRing.setScaleY(1f);
+                        }
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        });
+    }
+
+    private void setupStage2SemanticChallenge(
+            String today,
+            String logicalDay,
+            int grantReels,
+            TextView prompt,
+            TextView holdBtn,
+            TextView[] opts,
+            View typingContainer,
+            TextView typingTarget,
+            android.widget.EditText typingInput,
+            View swipeContainer,
+            TextView swipeLabel,
+            android.widget.SeekBar swipeSeek
+    ) {
+        holdBtn.setVisibility(View.GONE);
+        if (typingContainer != null) typingContainer.setVisibility(View.GONE);
+        if (swipeContainer != null) swipeContainer.setVisibility(View.GONE);
+        int mode = prefsHelper.nextSemanticMode();
+
+        if (mode == 0 && typingContainer != null && typingTarget != null && typingInput != null) {
+            // Mode A: Personal Value Affirmation Typing (TypeOut)
+            for (TextView b : opts) b.setVisibility(View.GONE);
+            String phrase = prefsHelper.getAffirmationPhrase();
+            prompt.setText("Type your reminder to unlock " + grantReels + " dimmed Reels:");
+            typingTarget.setText(phrase);
+            typingInput.setText("");
+            typingContainer.setVisibility(View.VISIBLE);
+            setShieldFocusableForTyping(true);
+            typingInput.requestFocus();
+            typingInput.postDelayed(() -> {
+                android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                        getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) {
+                    imm.showSoftInput(typingInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                }
+            }, 200L);
+            Object oldWatcher = typingInput.getTag();
+            if (oldWatcher instanceof android.text.TextWatcher) {
+                typingInput.removeTextChangedListener((android.text.TextWatcher) oldWatcher);
+            }
+            android.text.TextWatcher watcher = new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                @Override public void afterTextChanged(android.text.Editable s) {
+                    String typed = s != null ? s.toString().trim().toLowerCase(Locale.US) : "";
+                    if (typed.equals(phrase.trim().toLowerCase(Locale.US))) {
+                        setShieldFocusableForTyping(false);
+                        grantMicroSnooze(today, logicalDay, grantReels, 2, true, 2);
+                    }
+                }
+            };
+            typingInput.setTag(watcher);
+            typingInput.addTextChangedListener(watcher);
+        } else if (mode == 1 && swipeContainer != null && swipeLabel != null && swipeSeek != null) {
+            // Mode B: Real-World Next-Action Swipe Attractor (MindPhone + Bravo-Lillo)
+            final String[] actions = {"Drink water", "Back to work", "Stretch", "Walk"};
+            final String[] selectedAction = {actions[0]};
+            prompt.setText("What's next after " + grantReels + " Reels? Pick & slide:");
+            swipeContainer.setVisibility(View.VISIBLE);
+            swipeSeek.setProgress(0);
+            swipeLabel.setText("Slide to commit: " + grantReels + " Reels, then " + selectedAction[0] + " →");
+            for (int i = 0; i < opts.length; i++) {
+                final int idx = i;
+                opts[i].setVisibility(View.VISIBLE);
+                opts[i].setText(actions[i]);
+                opts[i].setAlpha(i == 0 ? 1.0f : 0.55f);
+                opts[i].setOnClickListener(v -> {
+                    selectedAction[0] = actions[idx];
+                    for (int j = 0; j < opts.length; j++) opts[j].setAlpha(j == idx ? 1.0f : 0.55f);
+                    swipeLabel.setText("Slide to commit: " + grantReels + " Reels, then " + selectedAction[0] + " →");
+                });
+            }
+            swipeSeek.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(android.widget.SeekBar sb, int p, boolean fromUser) {
+                    if (fromUser && p >= 92) {
+                        grantMicroSnooze(today, logicalDay, grantReels, 2, true, 2);
+                    }
+                }
+                @Override public void onStartTrackingTouch(android.widget.SeekBar sb) {
+                    if (sb.getParent() != null) sb.getParent().requestDisallowInterceptTouchEvent(true);
+                }
+                @Override public void onStopTrackingTouch(android.widget.SeekBar sb) {
+                    if (sb.getProgress() < 92) sb.setProgress(0);
+                }
+            });
+        } else {
+            // Mode C: Daily Attempt Mirror + 1->2->3->4 Path Trace
+            int visits = Math.max(1, prefsHelper.getShortVisitsToday(logicalDay));
+            int total = Math.max(0, lastIgCount) + Math.max(0, lastYtCount);
+            prompt.setText(total + " Reels across " + visits + " visits today · Tap 1 → 2 → 3 → 4");
+            int[] nums = new int[]{1, 2, 3, 4};
+            for (int i = nums.length - 1; i > 0; i--) {
+                int j = roamRandom.nextInt(i + 1);
+                int tmp = nums[i];
+                nums[i] = nums[j];
+                nums[j] = tmp;
+            }
+            final int[] expected = {1};
+            for (int i = 0; i < opts.length; i++) {
+                final int val = nums[i];
+                final TextView btn = opts[i];
+                btn.setVisibility(View.VISIBLE);
+                btn.setText(String.valueOf(val));
+                btn.setAlpha(1f);
+                btn.setOnClickListener(v -> {
+                    if (val == expected[0]) {
+                        btn.setAlpha(0.35f);
+                        expected[0]++;
+                        if (expected[0] > 4) {
+                            grantMicroSnooze(today, logicalDay, grantReels, 2, true, 2);
+                        }
+                    } else {
+                        com.scrollbuddy.app.utils.HapticHelper.vibrateEdgeKnock(this, prefsHelper);
+                        expected[0] = 1;
+                        for (TextView b : opts) b.setAlpha(1f);
+                    }
+                });
+            }
+        }
+    }
+
+    private void grantMicroSnooze(
+            String today,
+            String logicalDay,
+            int grantReels,
+            int effectiveStage,
+            boolean activateCooldownWall,
+            int veilMode
+    ) {
+        if (!isShieldAdded) return;
+        long nowMs = System.currentTimeMillis();
+        snoozeStartedAtMs = nowMs;
+        prefsHelper.incrementSnoozesUsedToday(logicalDay);
+        prefsHelper.drainBotEnergy(today, com.scrollbuddy.app.utils.MindfulLogic.ENERGY_SNOOZE_COST);
+        prefsHelper.setSnoozeReelsRemaining(grantReels);
+        long failsafeMs = com.scrollbuddy.app.utils.MindfulLogic.snoozeFailsafeMs(effectiveStage);
+        prefsHelper.setLimitShieldSnoozeUntil(nowMs + failsafeMs);
+        prefsHelper.setActiveVeilMode(veilMode);
+        if (activateCooldownWall) {
+            int breaches = prefsHelper.incrementCooldownBreachesToday(logicalDay);
+            long wallMs = com.scrollbuddy.app.utils.MindfulLogic.cooldownWallDurationMs(breaches);
+            prefsHelper.setSnoozeCooldownWallUntil(nowMs + wallMs);
+        }
+        dismissLimitShield();
+        if (veilMode > 0) showSensoryVeil(veilMode);
+        mainHandler.removeCallbacks(breakTicker);
+        mainHandler.post(breakTicker);
+        roamCooldownUntil = 0L;
+        scheduleNextRoamCheck(3500L);
+    }
+
+    // ==================== Stage 0 Pre-Entry Card & Localized Sensory Veil ====================
+
+    private void presentPreEntryOverlay(String reason, boolean lateNight) {
+        if (windowManager == null || !PermissionHelper.canDrawOverlays(this)
+                || isPreEntryAdded || isShieldAdded) return;
+        preEntryView = LayoutInflater.from(this).inflate(R.layout.layout_pre_entry_card, null);
+        TextView reasonTv = preEntryView.findViewById(R.id.tv_pre_entry_reason);
+        TextView titleTv = preEntryView.findViewById(R.id.tv_pre_entry_title);
+        TextView subTv = preEntryView.findViewById(R.id.tv_pre_entry_subtitle);
+        CuteBotView bot = preEntryView.findViewById(R.id.cute_bot_pre_entry);
+        TextView closeBtn = preEntryView.findViewById(R.id.btn_pre_entry_close);
+        TextView continueBtn = preEntryView.findViewById(R.id.btn_pre_entry_continue);
+
+        reasonTv.setText(reason != null && !reason.isEmpty() ? reason : "Quick mindful pause");
+        if (lateNight) {
+            titleTv.setText("Tomorrow-you needs sleep");
+            subTv.setText("Wind-Down Mode is active. Ready to call it a night?");
+            closeBtn.setText("Goodnight — Close App ✨");
+            bot.setExpression(com.scrollbuddy.app.utils.MindfulLogic.EXPR_SLEEPY);
+        } else {
+            bot.setExpression(com.scrollbuddy.app.utils.MindfulLogic.EXPR_CURIOUS);
+        }
+        bot.setBotStyle(prefsHelper.getBotStyle());
+        bot.setAccessory(prefsHelper.getBotAccessory());
+
+        closeBtn.setOnClickListener(v -> {
+            rewardMindfulExit(AppDatabase.getTodayDateString());
+            dismissPreEntryOverlay();
+            Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { startActivity(home); } catch (Exception ignored) {}
+        });
+
+        continueBtn.setEnabled(false);
+        continueBtn.setOnClickListener(v -> {
+            if (!continueBtn.isEnabled()) return;
+            dismissPreEntryOverlay();
+        });
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                computeShieldHeightPx(),
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+        );
+        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        try {
+            windowManager.addView(preEntryView, params);
+            isPreEntryAdded = true;
+            bot.resumeAnimations();
+            // 3-second delay before Continue unlocks
+            if (preEntryUnlockRunnable != null) {
+                mainHandler.removeCallbacks(preEntryUnlockRunnable);
+            }
+            preEntryUnlockRunnable = () -> {
+                preEntryUnlockRunnable = null;
+                if (!isPreEntryAdded || preEntryView == null) return;
+                continueBtn.setEnabled(true);
+                continueBtn.setText("Entering intentionally");
+                continueBtn.animate().alpha(0.85f).setDuration(220L).start();
+            };
+            mainHandler.postDelayed(preEntryUnlockRunnable, 3000L);
+        } catch (Exception ignored) {
+            isPreEntryAdded = false;
+            preEntryView = null;
+        }
+    }
+
+    private void dismissPreEntryOverlay() {
+        if (preEntryUnlockRunnable != null) {
+            mainHandler.removeCallbacks(preEntryUnlockRunnable);
+            preEntryUnlockRunnable = null;
+        }
+        if (!isPreEntryAdded || preEntryView == null || windowManager == null) return;
+        CuteBotView bot = preEntryView.findViewById(R.id.cute_bot_pre_entry);
+        if (bot != null) bot.pauseAnimations();
+        try {
+            windowManager.removeView(preEntryView);
+        } catch (IllegalArgumentException ignored) {
+        }
+        preEntryView = null;
+        isPreEntryAdded = false;
+    }
+
+    /**
+     * Snooze-only pass-through dampening veil strictly over Reels/Shorts viewport.
+     * Enforces alpha <= 0.60f and never combines FLAG_DIM_BEHIND with FLAG_NOT_TOUCHABLE
+     * so Android 12+ never drops underlying touches.
+     */
+    private void showSensoryVeil(int mode) {
+        if (windowManager == null || !PermissionHelper.canDrawOverlays(this) || mode <= 0) return;
+        hideSensoryVeil();
+        sensoryVeilView = LayoutInflater.from(this).inflate(R.layout.layout_sensory_veil, null);
+        int bgColor = mode == 3 ? 0x7A451A03 : (mode == 2 ? 0x8014111F : 0x3314111F);
+        sensoryVeilView.setBackgroundColor(bgColor);
+
+        int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+        WindowManager.LayoutParams vp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                computeShieldHeightPx(),
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                flags,
+                PixelFormat.TRANSLUCENT
+        );
+        vp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        vp.alpha = mode == 1 ? 0.30f : 0.58f; // strictly <= 0.60f (Android 12+ touch-safe)
+        if (mode >= 2 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                if (windowManager.isCrossWindowBlurEnabled()) {
+                    vp.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                    vp.setBlurBehindRadius(20);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        try {
+            windowManager.addView(sensoryVeilView, vp);
+            isVeilAdded = true;
+        } catch (Exception ignored) {
+            isVeilAdded = false;
+            sensoryVeilView = null;
+        }
+    }
+
+    private void hideSensoryVeil() {
+        if (!isVeilAdded || sensoryVeilView == null || windowManager == null) return;
+        try {
+            windowManager.removeView(sensoryVeilView);
+        } catch (IllegalArgumentException ignored) {
+        }
+        sensoryVeilView = null;
+        isVeilAdded = false;
+    }
+
     private void startTimedBreak(long durationMs) {
+        rewardMindfulExit(AppDatabase.getTodayDateString());
         prefsHelper.startMindfulBreak(System.currentTimeMillis() + durationMs);
         dismissLimitShield();
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -1528,6 +2283,7 @@ public class FloatingOverlayService extends Service {
         breatheBtn.setEnabled(false);
 
         // 10-second calm cycle: 0..4s Inhale, 4..6s Hold, 6..10s Exhale
+        final boolean[] cancelled = {false};
         breathingAnimator = ValueAnimator.ofFloat(0f, 10f);
         breathingAnimator.setDuration(10_000L);
         breathingAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
@@ -1550,31 +2306,39 @@ public class FloatingOverlayService extends Service {
             } else if (sec < 6f) {
                 shieldBotView.setBreathingOverride(1.18f);
                 breatheBtn.setText("Hold gently...");
-            } else if (sec < 10f) {
-                float p = (sec - 6f) / 4f;
+            } else {
+                float p = Math.min(1f, (sec - 6f) / 4f);
                 shieldBotView.setBreathingOverride(1.18f - p * 0.28f);
                 breatheBtn.setText(String.format(Locale.getDefault(), "Exhale slowly... %ds", Math.max(1, 10 - (int) sec)));
-            } else {
-                shieldBotView.clearBreathingOverride();
-                if (shieldRing != null) { shieldRing.setScaleX(1); shieldRing.setScaleY(1); }
-                shieldBotView.reactToScroll();
-                breatheBtn.setText("Nice & calm — Ready!");
-                breatheBtn.setEnabled(true);
-                snoozeBtn.setText("Snooze 5 min");
-                snoozeBtn.setEnabled(true);
-                snoozeBtn.setAlpha(1.0f);
-                shieldView.findViewById(R.id.btn_shield_timed_break).setEnabled(true);
-                shieldView.findViewById(R.id.btn_shield_short_break).setEnabled(true);
-                shieldView.findViewById(R.id.btn_shield_timed_break).setAlpha(1f);
-                shieldView.findViewById(R.id.btn_shield_short_break).setAlpha(1f);
             }
         });
         breathingAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationCancel(android.animation.Animator animation) {
+                cancelled[0] = true;
                 if (shieldBotView != null) shieldBotView.clearBreathingOverride();
                 if (shieldRing != null) { shieldRing.setScaleX(1); shieldRing.setScaleY(1); }
                 breatheBtn.setText("Take a 10s Breath");
                 breatheBtn.setEnabled(true);
+            }
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (cancelled[0] || !isShieldAdded || shieldView == null) return;
+                if (shieldBotView != null) {
+                    shieldBotView.clearBreathingOverride();
+                    shieldBotView.reactToScroll();
+                }
+                if (shieldRing != null) { shieldRing.setScaleX(1); shieldRing.setScaleY(1); }
+                breatheBtn.setText("Nice & calm — Ready!");
+                breatheBtn.setEnabled(true);
+                if (!shieldInCooldownWall) {
+                    if (shieldSnoozeRevealRunnable != null) {
+                        mainHandler.removeCallbacks(shieldSnoozeRevealRunnable);
+                        shieldSnoozeRevealRunnable = null;
+                    }
+                    snoozeBtn.setText(pendingSnoozeLabel);
+                    snoozeBtn.setEnabled(true);
+                    snoozeBtn.setVisibility(View.VISIBLE);
+                    snoozeBtn.setAlpha(0.78f);
+                }
             }
         });
         breathingAnimator.start();
@@ -1599,9 +2363,26 @@ public class FloatingOverlayService extends Service {
     }
 
     private void dismissLimitShield() {
+        if (shieldSnoozeRevealRunnable != null) {
+            mainHandler.removeCallbacks(shieldSnoozeRevealRunnable);
+            shieldSnoozeRevealRunnable = null;
+        }
+        shieldInCooldownWall = false;
+        if (shieldBreakTicker != null) {
+            mainHandler.removeCallbacks(shieldBreakTicker);
+            shieldBreakTicker = null;
+        }
         if (breathingAnimator != null) {
             breathingAnimator.cancel();
             breathingAnimator = null;
+        }
+        if (holdUnlockAnimator != null) {
+            holdUnlockAnimator.cancel();
+            holdUnlockAnimator = null;
+        }
+        if (emergencyHoldAnimator != null) {
+            emergencyHoldAnimator.cancel();
+            emergencyHoldAnimator = null;
         }
         if (!isShieldAdded || shieldView == null || windowManager == null) {
             return;
@@ -1831,6 +2612,8 @@ public class FloatingOverlayService extends Service {
         mainHandler.removeCallbacksAndMessages(null);
         cancelRoamingImmediately();
         removeRoamingOverlay();
+        hideSensoryVeil();
+        dismissPreEntryOverlay();
 
         if (accentAnimator != null) accentAnimator.cancel();
         mainHandler.removeCallbacks(hideBubbleRunnable);

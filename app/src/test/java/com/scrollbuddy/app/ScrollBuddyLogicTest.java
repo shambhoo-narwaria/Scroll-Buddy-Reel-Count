@@ -254,6 +254,89 @@ public class ScrollBuddyLogicTest {
     }
 
     @Test
+    public void antiDoomscroll_frictionLadderReelsAndEnergyWorkCleanly() {
+        // Friction stage escalates 1 -> 2 -> 3
+        assertEquals(1, MindfulLogic.snoozeFrictionStage(0));
+        assertEquals(2, MindfulLogic.snoozeFrictionStage(1));
+        assertEquals(3, MindfulLogic.snoozeFrictionStage(2));
+        assertEquals(3, MindfulLogic.snoozeFrictionStage(5));
+
+        // Finite reel grants: +3 -> +2 -> 0 (with 3m / 2m silent failsafes)
+        assertEquals(3, MindfulLogic.snoozeGrantReels(0));
+        assertEquals(2, MindfulLogic.snoozeGrantReels(1));
+        assertEquals(0, MindfulLogic.snoozeGrantReels(2));
+        assertEquals(180_000L, MindfulLogic.snoozeFailsafeMs(1));
+        assertEquals(120_000L, MindfulLogic.snoozeFailsafeMs(2));
+
+        // CuteBot Energy drain & recovery clamped to [10, 100]
+        assertEquals(65, MindfulLogic.drainEnergy(100, MindfulLogic.ENERGY_SNOOZE_COST));
+        assertEquals(30, MindfulLogic.drainEnergy(65, MindfulLogic.ENERGY_SNOOZE_COST));
+        assertEquals(10, MindfulLogic.drainEnergy(30, MindfulLogic.ENERGY_SNOOZE_COST));
+        assertEquals(50, MindfulLogic.recoverEnergy(30, MindfulLogic.ENERGY_BREAK_RECOVERY));
+        assertEquals(100, MindfulLogic.recoverEnergy(90, MindfulLogic.ENERGY_BREAK_RECOVERY));
+
+        // Mental math challenge generator produces valid sums
+        java.util.Random rng = new java.util.Random(123L);
+        for (int i = 0; i < 30; i++) {
+            int[] m = MindfulLogic.generateMathChallenge(rng);
+            assertEquals(m[0] + m[1], m[2]);
+            assertTrue(m[0] >= 12 && m[0] <= 29);
+            assertTrue(m[1] >= 13 && m[1] <= 37);
+        }
+
+        // Mindful Break strictly locks IG/YT until end time (never acts as a snooze)
+        assertTrue(MindfulLogic.isBreakLockActive(10_000L, 9_999L));
+        assertFalse(MindfulLogic.isBreakLockActive(10_000L, 10_000L));
+        assertFalse(MindfulLogic.isBreakLockActive(0L, 10_000L));
+    }
+
+    @Test
+    public void jitaiAndForgivingStreak_followEvidenceSpec() {
+        // 5:00 AM logical day reset stops midnight reset gaming
+        assertEquals("2026-12-20", MindfulLogic.logicalDayKey(java.time.LocalDateTime.of(2026, 12, 21, 1, 30)));
+        assertEquals("2026-12-21", MindfulLogic.logicalDayKey(java.time.LocalDateTime.of(2026, 12, 21, 5, 0)));
+
+        // Late-night window (11PM - 6AM) & Stage 0 Pre-Entry rules
+        assertTrue(MindfulLogic.isLateNightWindow(23));
+        assertTrue(MindfulLogic.isLateNightWindow(2));
+        assertFalse(MindfulLogic.isLateNightWindow(14));
+        assertTrue(MindfulLogic.shouldShowPreEntryCard(false, 42_000L)); // <3m rapid bounce
+        assertFalse(MindfulLogic.shouldShowPreEntryCard(false, 200_000L));
+        assertTrue(MindfulLogic.shouldShowPreEntryCard(true, 999_999L)); // late night
+
+        // Honest exit requires >= 3m away
+        assertFalse(MindfulLogic.isHonestMindfulExit(1000L, 60_000L));
+        assertTrue(MindfulLogic.isHonestMindfulExit(1000L, 181_000L));
+
+        // Escalating Weak-ILM cooldown wall: 15m -> 30m -> 60m
+        assertEquals(15 * 60_000L, MindfulLogic.cooldownWallDurationMs(1));
+        assertEquals(30 * 60_000L, MindfulLogic.cooldownWallDurationMs(2));
+        assertEquals(60 * 60_000L, MindfulLogic.cooldownWallDurationMs(3));
+
+        // Fast swipe burst: >=5 swipes with <4s gaps within 30s
+        assertTrue(MindfulLogic.isFastSwipeBurst(
+                Arrays.asList(1000L, 3000L, 5000L, 7000L, 9000L), 10_000L));
+        assertFalse(MindfulLogic.isFastSwipeBurst(
+                Arrays.asList(1000L, 8000L, 15000L, 22000L, 29000L), 30_000L));
+
+        // Forgiving streak freeze bridges a single rough day without wiping to 0
+        var days = Arrays.asList(
+                new DailyCount("2026-12-21", 2, 1), // under limit (10)
+                new DailyCount("2026-12-20", 12, 0), // 1 rough day -> bridged by freeze!
+                new DailyCount("2026-12-19", 3, 2)  // under limit
+        );
+        assertEquals(1, MindfulLogic.streakWithFreeze(days, LocalDate.parse("2026-12-21"), 10, 0));
+        assertEquals(3, MindfulLogic.streakWithFreeze(days, LocalDate.parse("2026-12-21"), 10, 1));
+    }
+
+    @Test
+    public void honestExitAndSnoozeExpiry_rulesHold() {
+        // Spark is only honest when the user stays away >= 3 minutes
+        assertFalse(MindfulLogic.isHonestMindfulExit(1_000L, 5_000L));
+        assertTrue(MindfulLogic.isHonestMindfulExit(1_000L, 1_000L + MindfulLogic.RAPID_REENTRY_WINDOW_MS));
+    }
+
+    @Test
     public void bedtimeSchedule_handlesDaytimeWindow() {
         // 09:00 -> 17:00 daytime focus window
         assertFalse(PrefsHelper.isHourInSchedule(8, 9, 17));

@@ -124,6 +124,74 @@ public final class HapticHelper {
         perform(context, VibrationEffect.createWaveform(timings, amps, -1));
     }
 
+    /** Single crisp low-tick for Stage 1 velocity burst or inhale pacing (API 31+ Composition). */
+    public static void vibrateLowTick(Context context, PrefsHelper prefs, float scale0to1) {
+        if (!canVibrate(context, prefs)) return;
+        float clamped = Math.max(0.2f, Math.min(1.0f, scale0to1));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibrationEffect effect = VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, clamped)
+                    .compose();
+            perform(context, effect);
+        } else {
+            perform(context, VibrationEffect.createOneShot(24L, scaledAmplitude(prefs, Math.round(180 * clamped))));
+        }
+    }
+
+    /** Quick double-tick cue at the 3.0s-4.5s physiological sigh top-off inhale. */
+    public static void vibrateSighTopOff(Context context, PrefsHelper prefs) {
+        if (!canVibrate(context, prefs)) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibrationEffect effect = VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.55f)
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.70f, 80)
+                    .compose();
+            perform(context, effect);
+        } else {
+            long[] t = new long[]{0L, 28L, 65L, 36L};
+            int[] a = new int[]{0, scaledAmplitude(prefs, 140), 0, scaledAmplitude(prefs, 185)};
+            perform(context, VibrationEffect.createWaveform(t, a, -1));
+        }
+    }
+
+    /** Soft organic thud on 10s physiological sigh completion or Cooldown Dock start. */
+    public static void vibrateSoftThud(Context context, PrefsHelper prefs) {
+        if (!canVibrate(context, prefs)) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibrationEffect effect = VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 0.40f)
+                    .compose();
+            perform(context, effect);
+        } else {
+            perform(context, VibrationEffect.createOneShot(45L, scaledAmplitude(prefs, 145)));
+        }
+    }
+
+    /** Good Vibrations final-reel primer (100ms on, 100ms off, 100ms on) when landing on 1 left. */
+    public static void vibrateFinalReelDoublePulse(Context context, PrefsHelper prefs) {
+        if (!canVibrate(context, prefs)) return;
+        int amp = scaledAmplitude(prefs, 150);
+        long[] timings = new long[]{0L, 100L, 100L, 100L};
+        int[] amps = new int[]{0, amp, 0, amp};
+        perform(context, VibrationEffect.createWaveform(timings, amps, -1));
+    }
+
+    /** Crisp 2-beat ascending reward chime for 1-tap Mindful Exits (+15 Spark). */
+    public static void vibrateSparkExitChime(Context context, PrefsHelper prefs) {
+        if (!canVibrate(context, prefs)) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibrationEffect effect = VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.5f)
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.8f, 65)
+                    .compose();
+            perform(context, effect);
+        } else {
+            long[] t = new long[]{0L, 26L, 60L, 34L};
+            int[] a = new int[]{0, scaledAmplitude(prefs, 130), 0, scaledAmplitude(prefs, 190)};
+            perform(context, VibrationEffect.createWaveform(t, a, -1));
+        }
+    }
+
     private static boolean canVibrate(Context context, PrefsHelper prefs) {
         return context != null && prefs != null && prefs.isHapticsEnabled();
     }

@@ -81,11 +81,24 @@
                             android:id="@+id/tv_mindful_streak"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
                             android:background="@drawable/bg_hero_pill"
                             android:paddingHorizontal="10dp"
                             android:paddingVertical="4dp"
                             android:text="1d streak"
                             android:textColor="#FDE68A"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_bot_energy_pill"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_hero_pill"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:text="⚡ 100%"
+                            android:textColor="#A7F3D0"
                             android:textSize="11sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -906,6 +919,13 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:text="Roam Before Limit (Always-Active Defocus)" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switch_bedtime_monk_mode"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Bedtime Monk Mode (hide 30s override 11PM–6AM)" />
 
                     <TextView
                         android:id="@+id/tv_milestones"

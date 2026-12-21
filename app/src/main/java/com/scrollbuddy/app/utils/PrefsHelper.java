@@ -50,17 +50,260 @@ public class PrefsHelper {
     public int getBotAccessory() { return validAccessory(prefs.getInt("bot_accessory", 0)); }
     public void setBotAccessory(int value) { prefs.edit().putInt("bot_accessory", validAccessory(value)).apply(); }
     public void startMindfulBreak(long endMs) {
-        prefs.edit().putLong("mindful_break_end", endMs).putLong(KEY_LIMIT_SHIELD_SNOOZE_UNTIL, endMs).apply();
+        // Real-world break must LOCK social apps — never act as a snooze!
+        prefs.edit()
+                .putLong("mindful_break_end", endMs)
+                .putLong(KEY_LIMIT_SHIELD_SNOOZE_UNTIL, 0L)
+                .putInt("snooze_reels_remaining", 0)
+                .apply();
     }
     public long getMindfulBreakEnd() { return prefs.getLong("mindful_break_end", 0); }
+    public boolean isMindfulBreakActive(long nowMs) {
+        return MindfulLogic.isBreakLockActive(getMindfulBreakEnd(), nowMs);
+    }
     public int settleMindfulBreak(long now) {
         long end = getMindfulBreakEnd();
         int count = prefs.getInt("completed_mindful_breaks", 0);
         if (end > 0 && now >= end) {
             count++;
             prefs.edit().remove("mindful_break_end").putInt("completed_mindful_breaks", count).apply();
+            recoverBotEnergy(com.scrollbuddy.app.data.AppDatabase.getTodayDateString(),
+                    MindfulLogic.ENERGY_BREAK_RECOVERY);
         }
         return count;
+    }
+
+    public int getSnoozesUsedToday(String today) {
+        return prefs.getInt("snoozes_used_" + today, 0);
+    }
+
+    public int incrementSnoozesUsedToday(String today) {
+        int next = getSnoozesUsedToday(today) + 1;
+        prefs.edit().putInt("snoozes_used_" + today, next).apply();
+        return next;
+    }
+
+    public int getSnoozeReelsRemaining() {
+        return Math.max(0, prefs.getInt("snooze_reels_remaining", 0));
+    }
+
+    public void setSnoozeReelsRemaining(int count) {
+        prefs.edit().putInt("snooze_reels_remaining", Math.max(0, count)).apply();
+    }
+
+    public int consumeSnoozeReel() {
+        int cur = getSnoozeReelsRemaining();
+        int next = Math.max(0, cur - 1);
+        prefs.edit().putInt("snooze_reels_remaining", next).apply();
+        return next;
+    }
+
+    /**
+     * A micro-snooze is active only while granted reels remain AND the silent time failsafe
+     * (3m / 2m) has not elapsed. Expired or exhausted snoozes are cleared here so they can
+     * never linger.
+     */
+    public boolean isSnoozeActive() {
+        int reels = getSnoozeReelsRemaining();
+        long until = getLimitShieldSnoozeUntil();
+        long now = System.currentTimeMillis();
+        if (reels > 0 && now < until) return true;
+        if (reels > 0 || until > 0L || getActiveVeilMode() != 0) {
+            prefs.edit()
+                    .putInt("snooze_reels_remaining", 0)
+                    .putLong(KEY_LIMIT_SHIELD_SNOOZE_UNTIL, 0L)
+                    .putInt("active_veil_mode", 0)
+                    .apply();
+        }
+        return false;
+    }
+
+    /** Honest exit credit: remember the exit now; pay Spark only if user stays away >= 3 min. */
+    public void markPendingExit(long nowMs) {
+        prefs.edit().putLong("pending_exit_ms", nowMs).apply();
+    }
+
+    /**
+     * @param force true when the user re-enters Reels/Shorts (an early return forfeits the credit);
+     *              false when only checking (keeps waiting until 3 minutes have passed).
+     * @return true if Spark was credited.
+     */
+    public boolean settlePendingExit(long nowMs, boolean force) {
+        long pending = prefs.getLong("pending_exit_ms", 0L);
+        if (pending <= 0L) return false;
+        boolean honest = MindfulLogic.isHonestMindfulExit(pending, nowMs);
+        if (!honest && !force) return false;
+        prefs.edit().remove("pending_exit_ms").apply();
+        if (!honest) return false;
+        addSparkPoints(MindfulLogic.SPARK_EXIT_REWARD);
+        incrementHonestMindfulExits();
+        recoverBotEnergy(com.scrollbuddy.app.data.AppDatabase.getTodayDateString(), 10);
+        return true;
+    }
+
+    public long getSnoozeCooldownWallUntil() {
+        return prefs.getLong("snooze_cooldown_wall_until", 0L);
+    }
+
+    public void setSnoozeCooldownWallUntil(long epochMs) {
+        prefs.edit().putLong("snooze_cooldown_wall_until", epochMs).apply();
+    }
+
+    public int getBotEnergy(String today) {
+        return Math.max(10, Math.min(100, prefs.getInt("bot_energy_" + today, 100)));
+    }
+
+    public int drainBotEnergy(String today, int cost) {
+        int next = MindfulLogic.drainEnergy(getBotEnergy(today), cost);
+        prefs.edit().putInt("bot_energy_" + today, next).apply();
+        return next;
+    }
+
+    public int recoverBotEnergy(String today, int amount) {
+        int next = MindfulLogic.recoverEnergy(getBotEnergy(today), amount);
+        prefs.edit().putInt("bot_energy_" + today, next).apply();
+        return next;
+    }
+
+    public void recordSnoozeReason(String reason) {
+        if (reason == null || reason.isEmpty()) return;
+        String key = "snooze_reason_" + reason.toLowerCase(java.util.Locale.US).replace(" ", "_");
+        prefs.edit().putInt(key, prefs.getInt(key, 0) + 1)
+                .putString("last_snooze_reason", reason)
+                .apply();
+    }
+
+    /** Logical day key resetting at 5:00 AM (prevents late-night midnight reset gaming). */
+    public String getLogicalDayKey() {
+        return MindfulLogic.logicalDayKey(java.time.LocalDateTime.now());
+    }
+
+    public String getAffirmationPhrase() {
+        String saved = prefs.getString("affirmation_phrase", "").trim();
+        return saved.isEmpty() ? "I protect my focus and rest" : saved;
+    }
+
+    public void setAffirmationPhrase(String phrase) {
+        String clean = phrase != null ? phrase.trim() : "";
+        prefs.edit().putString("affirmation_phrase",
+                clean.isEmpty() ? "I protect my focus and rest" : clean).apply();
+    }
+
+    public int getCooldownBreachesToday(String dayKey) {
+        return prefs.getInt("cooldown_breaches_" + dayKey, 0);
+    }
+
+    public int incrementCooldownBreachesToday(String dayKey) {
+        int next = getCooldownBreachesToday(dayKey) + 1;
+        prefs.edit().putInt("cooldown_breaches_" + dayKey, next).apply();
+        return next;
+    }
+
+    private String currentWeekKey() {
+        java.time.LocalDate now = java.time.LocalDate.now();
+        java.time.temporal.WeekFields wf = java.time.temporal.WeekFields.ISO;
+        return now.get(wf.weekBasedYear()) + "-W" + now.get(wf.weekOfWeekBasedYear());
+    }
+
+    public int getSpecificReelPassesUsedThisWeek() {
+        return prefs.getInt("specific_reel_passes_" + currentWeekKey(), 0);
+    }
+
+    public int incrementSpecificReelPassesUsedThisWeek() {
+        String key = "specific_reel_passes_" + currentWeekKey();
+        int next = prefs.getInt(key, 0) + 1;
+        prefs.edit().putInt(key, next).apply();
+        return next;
+    }
+
+    public long getLastShortExitMs() {
+        return prefs.getLong("last_short_exit_ms", 0L);
+    }
+
+    public void setLastShortExitMs(long epochMs) {
+        prefs.edit().putLong("last_short_exit_ms", epochMs).apply();
+    }
+
+    public int getShortVisitsToday(String dayKey) {
+        return prefs.getInt("short_visits_" + dayKey, 0);
+    }
+
+    public int incrementShortVisitsToday(String dayKey) {
+        int next = getShortVisitsToday(dayKey) + 1;
+        prefs.edit().putInt("short_visits_" + dayKey, next).apply();
+        return next;
+    }
+
+    public int getSparkPoints() {
+        return prefs.getInt("spark_points", 0);
+    }
+
+    public int addSparkPoints(int delta) {
+        int next = Math.max(0, getSparkPoints() + delta);
+        prefs.edit().putInt("spark_points", next).apply();
+        return next;
+    }
+
+    public int getHonestMindfulExits() {
+        return prefs.getInt("honest_mindful_exits", 0);
+    }
+
+    public void incrementHonestMindfulExits() {
+        prefs.edit().putInt("honest_mindful_exits", getHonestMindfulExits() + 1).apply();
+    }
+
+    public int getStreakFreezesAvailable() {
+        return Math.max(0, prefs.getInt("streak_freezes_available", 1));
+    }
+
+    public void setStreakFreezesAvailable(int count) {
+        prefs.edit().putInt("streak_freezes_available", Math.max(0, Math.min(3, count))).apply();
+    }
+
+    public boolean isBedtimeMonkModeEnabled() {
+        return prefs.getBoolean("bedtime_monk_mode_enabled", false);
+    }
+
+    public void setBedtimeMonkModeEnabled(boolean enabled) {
+        prefs.edit().putBoolean("bedtime_monk_mode_enabled", enabled).apply();
+    }
+
+    /** Alternates 0=START, 1=CENTER, 2=END to defeat thumb muscle memory on the ghost snooze link. */
+    public int nextPolymorphicAlignment() {
+        int cur = prefs.getInt("shield_ghost_align", 0);
+        int next = (cur + 1) % 3;
+        prefs.edit().putInt("shield_ghost_align", next).apply();
+        return cur % 3;
+    }
+
+    /** Cycles Snooze 2 semantic mode (0=Value Typing, 1=Next-Action Swipe, 2=Attempt Mirror + Path). */
+    public int nextSemanticMode() {
+        int cur = prefs.getInt("snooze2_semantic_mode", 0);
+        int next = (cur + 1) % 3;
+        prefs.edit().putInt("snooze2_semantic_mode", next).apply();
+        return cur % 3;
+    }
+
+    public int getActiveVeilMode() {
+        return prefs.getInt("active_veil_mode", 0); // 0=none, 1=vignette15, 2=dimBlur45, 3=warmAmber45
+    }
+
+    public void setActiveVeilMode(int mode) {
+        prefs.edit().putInt("active_veil_mode", mode).apply();
+    }
+
+    /** Clears today's active snoozes, cooldown wall, veil, break lock, and restores bot energy on Reset Today. */
+    public void resetTodaySessionState(String today, String logicalDay) {
+        prefs.edit()
+                .putLong(KEY_LIMIT_SHIELD_SNOOZE_UNTIL, 0L)
+                .putInt("snooze_reels_remaining", 0)
+                .putInt("active_veil_mode", 0)
+                .putLong("snooze_cooldown_wall_until", 0L)
+                .putInt("snoozes_used_" + logicalDay, 0)
+                .putInt("cooldown_breaches_" + logicalDay, 0)
+                .putLong("mindful_break_end", 0L)
+                .putInt("bot_energy_" + today, 100)
+                .apply();
     }
 
     private final SharedPreferences prefs;

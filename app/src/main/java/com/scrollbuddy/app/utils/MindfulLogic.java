@@ -17,6 +17,11 @@ public final class MindfulLogic {
         return (int) Math.max(0, Math.min(Integer.MAX_VALUE, (endMs - nowMs + 999) / 1000));
     }
 
+    /** True while a real-world Mindful Break is actively locking Instagram & YouTube. */
+    public static boolean isBreakLockActive(long breakEndMs, long nowMs) {
+        return breakEndMs > nowMs;
+    }
+
     /**
      * Packages whose transient window events (overlays, notifications, system bars) must NOT
      * dismiss an active Reels/Shorts session or flicker the Limit Break Shield.
@@ -79,6 +84,133 @@ public final class MindfulLogic {
         if (streakDays >= 3 && limitRatio < 0.50f) return EXPR_PROUD;
         if (limitRatio >= 0.50f) return EXPR_CURIOUS;
         return EXPR_NEUTRAL;
+    }
+
+    // ==================== Anti-Doomscroll Friction Ladder & Energy ====================
+
+    public static final int MAX_DAILY_SNOOZES = 2;
+    public static final int SNOOZE_1_REELS = 3;
+    public static final int SNOOZE_2_REELS = 2;
+    public static final long SNOOZE_1_FAILSAFE_MS = 3 * 60_000L;
+    public static final long SNOOZE_2_FAILSAFE_MS = 2 * 60_000L;
+    public static final long SNOOZE_COOLDOWN_WALL_MS = 15 * 60_000L;
+    public static final long RAPID_REENTRY_WINDOW_MS = 180_000L; // 3 minutes
+    public static final int MAX_WEEKLY_SPECIFIC_REEL_PASSES = 2;
+    public static final int ENERGY_SNOOZE_COST = 35;
+    public static final int ENERGY_BREAK_RECOVERY = 20;
+    public static final int SPARK_EXIT_REWARD = 15;
+
+    /** Logical day key resetting at 5:00 AM so late-night scrolling cannot game midnight resets. */
+    public static String logicalDayKey(java.time.LocalDateTime now) {
+        if (now == null) return LocalDate.now().toString();
+        LocalDate d = now.getHour() < 5 ? now.toLocalDate().minusDays(1) : now.toLocalDate();
+        return d.toString();
+    }
+
+    /** Late-night vulnerability window (11:00 PM – 6:00 AM). */
+    public static boolean isLateNightWindow(int hourOfDay) {
+        return hourOfDay >= 23 || hourOfDay < 6;
+    }
+
+    /** Stage 0 Explainable Pre-Entry Card fires ONLY on rapid <3m bounce or late-night hours. */
+    public static boolean shouldShowPreEntryCard(boolean isLateNight, long msSinceLastExit) {
+        if (isLateNight) return true;
+        return msSinceLastExit >= 0L && msSinceLastExit < RAPID_REENTRY_WINDOW_MS;
+    }
+
+    /** Honest Mindful Exit credit: only credited if user stays away >= 3 minutes. */
+    public static boolean isHonestMindfulExit(long exitMs, long reEntryMs) {
+        return exitMs > 0L && reEntryMs >= exitMs && (reEntryMs - exitMs) >= RAPID_REENTRY_WINDOW_MS;
+    }
+
+    /** Escalating Weak-ILM cooldown wall: 15m (1st) -> 30m (2nd) -> 60m (3rd+ breach today). */
+    public static long cooldownWallDurationMs(int breachCountToday) {
+        if (breachCountToday <= 1) return 15 * 60_000L;
+        if (breachCountToday == 2) return 30 * 60_000L;
+        return 60 * 60_000L;
+    }
+
+    /**
+     * Detects restless boredom-switching (Stage 1 Velocity Binge):
+     * >= 5 swipes within 30s where consecutive swipe gaps average < 4s.
+     */
+    public static boolean isFastSwipeBurst(List<Long> timestamps, long nowMs) {
+        if (timestamps == null || timestamps.size() < 5) return false;
+        int fastCount = 0;
+        long prev = -1L;
+        for (Long ts : timestamps) {
+            if (ts == null || nowMs - ts > 30_000L) continue;
+            if (prev < 0L || (ts - prev) < 4_000L) {
+                fastCount++;
+            } else {
+                fastCount = 1;
+            }
+            prev = ts;
+            if (fastCount >= 5) return true;
+        }
+        return false;
+    }
+
+    /** Forgiving streak calculation that bridges up to `freezesAvailable` single-day slips. */
+    public static int streakWithFreeze(List<DailyCount> days, LocalDate today, int limit, int freezesAvailable) {
+        Map<String, Integer> counts = totals(days);
+        LocalDate cursor = counts.containsKey(today.toString()) ? today : today.minusDays(1);
+        int streak = 0;
+        int freezesLeft = Math.max(0, freezesAvailable);
+        int safeLimit = Math.max(1, limit);
+        while (true) {
+            Integer count = counts.get(cursor.toString());
+            if (count == null) break;
+            if (count < safeLimit) {
+                streak++;
+            } else if (freezesLeft > 0) {
+                freezesLeft--;
+                streak++;
+            } else {
+                break;
+            }
+            cursor = cursor.minusDays(1);
+        }
+        return streak;
+    }
+
+    /**
+     * Escalating friction stage for the Limit Shield:
+     * - Stage 1 (0 snoozes used): 10s Physiological Sigh Press-and-Hold (+3 Reels)
+     * - Stage 2 (1 snooze used): Polymorphic Semantic Mode A/B/C (+2 Dimmed Reels)
+     * - Stage 3 (2+ snoozes used): Escalating Cooldown Wall (15m -> 30m -> 60m)
+     */
+    public static int snoozeFrictionStage(int snoozesUsedToday) {
+        if (snoozesUsedToday <= 0) return 1;
+        if (snoozesUsedToday == 1) return 2;
+        return 3;
+    }
+
+    /** Finite reel grant per snooze stage (3 reels -> 2 reels -> 0). */
+    public static int snoozeGrantReels(int snoozesUsedToday) {
+        if (snoozesUsedToday <= 0) return SNOOZE_1_REELS;
+        if (snoozesUsedToday == 1) return SNOOZE_2_REELS;
+        return 0;
+    }
+
+    /** Silent time failsafe ceiling for each snooze stage (3m -> 2m). */
+    public static long snoozeFailsafeMs(int effectiveStage) {
+        return effectiveStage <= 1 ? SNOOZE_1_FAILSAFE_MS : SNOOZE_2_FAILSAFE_MS;
+    }
+
+    public static int drainEnergy(int currentEnergy, int cost) {
+        return Math.max(10, Math.min(100, currentEnergy - Math.max(0, cost)));
+    }
+
+    public static int recoverEnergy(int currentEnergy, int amount) {
+        return Math.max(10, Math.min(100, currentEnergy + Math.max(0, amount)));
+    }
+
+    /** Generates a System-2 waking 2-digit addition challenge: [a, b, answer]. */
+    public static int[] generateMathChallenge(java.util.Random rng) {
+        int a = 12 + (rng != null ? rng.nextInt(18) : 5); // 12..29
+        int b = 13 + (rng != null ? rng.nextInt(25) : 9); // 13..37
+        return new int[]{a, b, a + b};
     }
 
     /**
