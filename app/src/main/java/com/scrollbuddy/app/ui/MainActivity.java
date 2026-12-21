@@ -78,6 +78,9 @@ public class MainActivity extends AppCompatActivity {
             binding.tvBreakStatus.setText(seconds > 0
                     ? String.format(Locale.getDefault(), "Break remaining · %d:%02d", seconds / 60, seconds % 60)
                     : "Completed break timers · " + completed);
+            binding.btnQuickBreak.setText(seconds > 0
+                    ? String.format(Locale.getDefault(), "Break %d:%02d", seconds / 60, seconds % 60)
+                    : "5m Break");
             if (seconds > 0) uiHandler.postDelayed(this, 1000);
         }
     };
@@ -351,6 +354,8 @@ public class MainActivity extends AppCompatActivity {
             prefsHelper.setLimitShieldEnabled(isChecked);
             if (isChecked) {
                 prefsHelper.setLimitShieldSnoozeUntil(0L);
+            } else {
+                FloatingOverlayService.hideLimitShield(this);
             }
         });
 
@@ -396,6 +401,9 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             prefsHelper.setBedtimeScheduleEnabled(isChecked);
+            if (!isChecked) {
+                FloatingOverlayService.hideLimitShield(this);
+            }
         });
 
         binding.switchHaptics.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -823,6 +831,7 @@ public class MainActivity extends AppCompatActivity {
                 }
                 if (currentTotalCount < newLimit) {
                     prefsHelper.setLastNotifiedDate("");
+                    FloatingOverlayService.hideLimitShield(this);
                 }
                 updateDailyLimitUi(currentTotalCount);
                 updateWatchTimeUi();

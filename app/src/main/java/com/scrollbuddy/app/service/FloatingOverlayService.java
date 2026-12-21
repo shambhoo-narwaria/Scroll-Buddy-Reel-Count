@@ -675,6 +675,7 @@ public class FloatingOverlayService extends Service {
 
         roamingView.findViewById(R.id.btn_roam_done).setOnClickListener(v -> {
             mainHandler.removeCallbacks(roamCatchTimeoutRunnable);
+            rewardMindfulExit(AppDatabase.getTodayDateString());
             cancelRoamingImmediately();
             Intent homeIntent = new Intent(Intent.ACTION_MAIN);
             homeIntent.addCategory(Intent.CATEGORY_HOME);
@@ -1667,9 +1668,14 @@ public class FloatingOverlayService extends Service {
      */
     private void setChallengeMode(boolean on) {
         if (shieldView == null) return;
-        if (on && shieldSnoozeRevealRunnable != null) {
-            mainHandler.removeCallbacks(shieldSnoozeRevealRunnable);
-            shieldSnoozeRevealRunnable = null;
+        if (on) {
+            if (shieldSnoozeRevealRunnable != null) {
+                mainHandler.removeCallbacks(shieldSnoozeRevealRunnable);
+                shieldSnoozeRevealRunnable = null;
+            }
+            if (breathingAnimator != null && breathingAnimator.isRunning()) {
+                breathingAnimator.cancel();
+            }
         }
         View actions = shieldView.findViewById(R.id.shield_actions_group);
         View info = shieldView.findViewById(R.id.shield_info_group);
@@ -2317,7 +2323,7 @@ public class FloatingOverlayService extends Service {
                 cancelled[0] = true;
                 if (shieldBotView != null) shieldBotView.clearBreathingOverride();
                 if (shieldRing != null) { shieldRing.setScaleX(1); shieldRing.setScaleY(1); }
-                breatheBtn.setText("Take a 10s Breath");
+                breatheBtn.setText("Take one 10s calming breath");
                 breatheBtn.setEnabled(true);
             }
             @Override public void onAnimationEnd(android.animation.Animator animation) {

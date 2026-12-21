@@ -862,11 +862,9 @@
 
                     <com.google.android.material.chip.ChipGroup
                         android:id="@+id/chip_group_bot_style"
-                        android:visibility="gone"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        app:selectionRequired="true"
                         app:singleSelection="true">
 
                         <com.google.android.material.chip.Chip
