@@ -178,6 +178,9 @@ public class FloatingOverlayService extends Service {
     };
 
     public static volatile boolean isShieldVisible = false;
+    public static volatile boolean isPillCurrentlyVisible = false;
+    public static volatile boolean isPreEntryVisible = false;
+    public static volatile long lastPreEntryCompletedElapsedMs = 0L;
 
     // Mindful Limit Shield views
     private View shieldView;
@@ -1469,13 +1472,15 @@ public class FloatingOverlayService extends Service {
                 shieldView.findViewById(R.id.btn_challenge_opt_4)
         };
 
-        // 5:00 AM logical day key stops midnight reset gaming
+        // 5:00 AM logical day key stops midnight reset gaming; nightWindowKey spans midnight-to-wake
         String logicalDay = prefsHelper.getLogicalDayKey();
         String today = AppDatabase.getTodayDateString();
         int botEnergy = prefsHelper.getBotEnergy(today);
         int snoozesUsed = prefsHelper.getSnoozesUsedToday(logicalDay);
         int hourNow = java.time.LocalTime.now().getHour();
-        boolean lateNight = com.scrollbuddy.app.utils.MindfulLogic.isLateNightWindow(hourNow);
+        boolean lateNight = prefsHelper.isInNightWindowNow();
+        String nightKey = prefsHelper.getCurrentNightWindowKey();
+        prefsHelper.recordInterventionShown();
         if (explainBanner != null) {
             if (lateNight) {
                 explainBanner.setText(String.format(Locale.getDefault(),
@@ -1572,16 +1577,11 @@ public class FloatingOverlayService extends Service {
 
         takeBreakBtn.setOnClickListener(v -> {
             if (!breakActive) {
+                prefsHelper.recordImmediateExit();
                 rewardMindfulExit(today);
             }
             dismissLimitShield();
-            Intent homeIntent = new Intent(Intent.ACTION_MAIN);
-            homeIntent.addCategory(Intent.CATEGORY_HOME);
-            homeIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try {
-                startActivity(homeIntent);
-            } catch (Exception ignored) {
-            }
+            ScrollCounterAccessibilityService.requestSafeBackExit(this);
         });
 
         // Escalating Friction Ladder (only when not in a hard real-world Break Lock)
@@ -1595,7 +1595,7 @@ public class FloatingOverlayService extends Service {
                 snoozeBtn.setLayoutParams(slp);
             }
             configureEscalatingSnoozeUi(
-                    today, logicalDay, snoozesUsed, lateNight, strictMode, snoozeBtn,
+                    today, logicalDay, nightKey, snoozesUsed, lateNight, strictMode, snoozeBtn,
                     challengeBox, challengePrompt, holdUnlockBtn, challengeOpts,
                     typingContainer, typingTarget, typingInput,
                     swipeContainer, swipeLabel, swipeSeek,
@@ -1696,7 +1696,7 @@ public class FloatingOverlayService extends Service {
             }
             setShieldFocusableForTyping(false);
             int[] hide = {R.id.btn_shield_hold_unlock, R.id.challenge_typing_container,
-                    R.id.challenge_swipe_container};
+                    R.id.challenge_swipe_container, R.id.btn_challenge_accessible_hold};
             for (int id : hide) {
                 View v = shieldView.findViewById(id);
                 if (v != null) v.setVisibility(View.GONE);
@@ -1733,6 +1733,7 @@ public class FloatingOverlayService extends Service {
     private void configureEscalatingSnoozeUi(
             String today,
             String logicalDay,
+            String nightKey,
             int snoozesUsed,
             boolean lateNight,
             boolean strictMode,
@@ -1754,17 +1755,22 @@ public class FloatingOverlayService extends Service {
         long nowMs = System.currentTimeMillis();
         long wallUntil = prefsHelper.getSnoozeCooldownWallUntil();
         int stage = com.scrollbuddy.app.utils.MindfulLogic.snoozeFrictionStage(snoozesUsed);
+        boolean nightExtensionExhausted = lateNight && prefsHelper.isNightSnoozeUsed(nightKey);
 
-        if (stage >= 3 && wallUntil > nowMs) {
+        if ((stage >= 3 && wallUntil > nowMs) || nightExtensionExhausted) {
             shieldInCooldownWall = true;
-            int minsLeft = Math.max(1, (int) ((wallUntil - nowMs + 59_999L) / 60_000L));
-            snoozeBtn.setText(String.format(Locale.getDefault(),
-                    "CuteBot recharging · %dm cooldown left", minsLeft));
+            if (nightExtensionExhausted && wallUntil <= nowMs) {
+                snoozeBtn.setText("Night extension used · Rest until morning");
+            } else {
+                int minsLeft = Math.max(1, (int) ((wallUntil - nowMs + 59_999L) / 60_000L));
+                snoozeBtn.setText(String.format(Locale.getDefault(),
+                        "CuteBot recharging · %dm cooldown left", minsLeft));
+            }
             snoozeBtn.setEnabled(false);
             snoozeBtn.setAlpha(0.55f);
             com.scrollbuddy.app.utils.HapticHelper.vibrateSoftThud(this, prefsHelper);
 
-            // Stage 5 Anti-Uninstall Escape Valves (Specific-Reel Pass 2x/wk + 30s Hold Override)
+            // Stage 5 Anti-Uninstall Escape Valves (Specific-Reel Pass 2x/wk + 30s Hold Override + explicit confirm)
             if (escapeValvesBox != null) {
                 escapeValvesBox.setVisibility(View.VISIBLE);
                 int passesUsed = prefsHelper.getSpecificReelPassesUsedThisWeek();
@@ -1775,19 +1781,27 @@ public class FloatingOverlayService extends Service {
                         specificPassBtn.setText("Friend sent 1 specific Reel (" + passesLeft + " left this week)");
                         specificPassBtn.setOnClickListener(v -> {
                             prefsHelper.incrementSpecificReelPassesUsedThisWeek();
-                            grantMicroSnooze(today, logicalDay, 1, 1, false, lateNight ? 3 : 1);
+                            grantMicroSnooze(today, logicalDay, nightKey, 1, 1, false, false, lateNight ? 3 : 1);
                         });
                     } else {
                         specificPassBtn.setVisibility(View.GONE);
                     }
                 }
                 if (emergencyHoldBtn != null) {
-                    // Bedtime Monk Mode hides the 30s override during 11PM-6AM
+                    // Bedtime Monk Mode hides the 30s override during the configured night window
                     if (lateNight && prefsHelper.isBedtimeMonkModeEnabled()) {
                         emergencyHoldBtn.setVisibility(View.GONE);
                     } else {
                         emergencyHoldBtn.setVisibility(View.VISIBLE);
+                        final boolean[] overrideReady = {false};
                         emergencyHoldBtn.setOnTouchListener((v, ev) -> {
+                            if (overrideReady[0]) {
+                                if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                                    // Bounded 3-clip / 3-min override; preserves unexpired cooldown wall!
+                                    grantMicroSnooze(today, logicalDay, nightKey, 3, 1, false, false, lateNight ? 3 : 2);
+                                }
+                                return true;
+                            }
                             switch (ev.getActionMasked()) {
                                 case MotionEvent.ACTION_DOWN:
                                     if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
@@ -1801,8 +1815,11 @@ public class FloatingOverlayService extends Service {
                                         emergencyHoldBtn.setText("Holding override... " + rem + "s");
                                         if (sec >= 30f) {
                                             a.cancel();
-                                            prefsHelper.setSnoozeCooldownWallUntil(0L);
-                                            grantMicroSnooze(today, logicalDay, 2, 2, false, lateNight ? 3 : 2);
+                                            overrideReady[0] = true;
+                                            com.scrollbuddy.app.utils.HapticHelper.vibrateSoftThud(this, prefsHelper);
+                                            emergencyHoldBtn.setText("✓ Tap to confirm 3-clip override");
+                                            emergencyHoldBtn.setTextColor(0xFFA7F3D0);
+                                            emergencyHoldBtn.setAlpha(1f);
                                         }
                                     });
                                     emergencyHoldAnimator.start();
@@ -1831,9 +1848,12 @@ public class FloatingOverlayService extends Service {
                 : (effectiveStage == 1
                         ? com.scrollbuddy.app.utils.MindfulLogic.SNOOZE_1_REELS
                         : com.scrollbuddy.app.utils.MindfulLogic.SNOOZE_2_REELS);
+        final long holdDurationMs = com.scrollbuddy.app.utils.MindfulLogic.firstSnoozeHoldDurationMs(
+                !lateNight && prefsHelper.isDaytimeBurstActive(nowMs));
+        final int holdSec = (int) (holdDurationMs / 1000L);
 
         final String snoozeLabel = effectiveStage == 1
-                ? "Unlock " + grantReels + " reels (10s breath)"
+                ? "Unlock " + grantReels + " reels (" + holdSec + "s hold)"
                 : "Unlock " + grantReels + " dimmed reels (check-in)";
         pendingSnoozeLabel = snoozeLabel;
         if (!strictMode) {
@@ -1842,12 +1862,13 @@ public class FloatingOverlayService extends Service {
 
         snoozeBtn.setOnClickListener(v -> {
             if (!snoozeBtn.isEnabled()) return;
+            prefsHelper.recordChallengeStarted();
             setChallengeMode(true);
             if (effectiveStage == 1) {
-                setupStage1HoldAndReason(today, logicalDay, grantReels, lateNight,
+                setupStage1HoldAndReason(today, logicalDay, nightKey, grantReels, holdDurationMs, lateNight,
                         challengePrompt, holdUnlockBtn, challengeOpts, typingContainer, swipeContainer);
             } else {
-                setupStage2SemanticChallenge(today, logicalDay, grantReels,
+                setupStage2SemanticChallenge(today, logicalDay, nightKey, grantReels,
                         challengePrompt, holdUnlockBtn, challengeOpts,
                         typingContainer, typingTarget, typingInput,
                         swipeContainer, swipeLabel, swipeSeek);
@@ -1859,7 +1880,9 @@ public class FloatingOverlayService extends Service {
     private void setupStage1HoldAndReason(
             String today,
             String logicalDay,
+            String nightKey,
             int grantReels,
+            long holdDurationMs,
             boolean lateNight,
             TextView prompt,
             TextView holdBtn,
@@ -1869,8 +1892,13 @@ public class FloatingOverlayService extends Service {
     ) {
         if (typingContainer != null) typingContainer.setVisibility(View.GONE);
         if (swipeContainer != null) swipeContainer.setVisibility(View.GONE);
+        View accessibleFallback = shieldView != null ? shieldView.findViewById(R.id.btn_challenge_accessible_hold) : null;
+        if (accessibleFallback != null) accessibleFallback.setVisibility(View.GONE);
+
+        final int totalSec = Math.max(10, (int) (holdDurationMs / 1000L));
         final String[] reasons = {"Bored", "Stressed", "Specific", "Habit"};
-        prompt.setText("Pick your trigger, then HOLD CuteBot for 1 slow sigh (10s)");
+        prompt.setText("Pick your trigger, then HOLD for " + totalSec + "s"
+                + (totalSec > 10 ? " (fast-swipe burst)" : ""));
         holdBtn.setVisibility(View.GONE);
 
         for (int i = 0; i < opts.length; i++) {
@@ -1884,20 +1912,27 @@ public class FloatingOverlayService extends Service {
                     opts[j].setAlpha(j == idx ? 1.0f : 0.45f);
                 }
                 holdBtn.setVisibility(View.VISIBLE);
-                holdBtn.setText("PRESS & HOLD 10s (Inhale → Top-off → Exhale)");
+                holdBtn.setText("PRESS & HOLD " + totalSec + "s (Inhale → Top-off → Exhale)");
             });
         }
 
+        final boolean[] holdCompleted = {false};
         holdBtn.setOnTouchListener((v, event) -> {
+            if (holdCompleted[0]) {
+                if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                    prefsHelper.recordChallengeCompleted();
+                    grantMicroSnooze(today, logicalDay, nightKey, grantReels, 1, lateNight, lateNight, lateNight ? 3 : 1);
+                }
+                return true;
+            }
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    // Stop the ScrollView from stealing the 10s hold when the finger drifts
                     if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
                     if (holdUnlockAnimator != null) holdUnlockAnimator.cancel();
                     final boolean[] cuedInhale = {false};
                     final boolean[] cuedTopOff = {false};
-                    holdUnlockAnimator = ValueAnimator.ofFloat(0f, 10f);
-                    holdUnlockAnimator.setDuration(10_000L);
+                    holdUnlockAnimator = ValueAnimator.ofFloat(0f, (float) totalSec);
+                    holdUnlockAnimator.setDuration(holdDurationMs);
                     holdUnlockAnimator.setInterpolator(new android.view.animation.LinearInterpolator());
                     holdUnlockAnimator.addUpdateListener(a -> {
                         float sec = (float) a.getAnimatedValue();
@@ -1922,19 +1957,24 @@ public class FloatingOverlayService extends Service {
                                 shieldRing.setScaleX(1.18f);
                                 shieldRing.setScaleY(1.18f);
                             }
-                        } else if (sec < 10f) {
-                            int rem = Math.max(1, 10 - (int) sec);
+                        } else if (sec < totalSec) {
+                            int rem = Math.max(1, totalSec - (int) sec);
                             holdBtn.setText("Long calm exhale... " + rem + "s");
                             if (shieldRing != null) {
-                                float p = (sec - 4.5f) / 5.5f;
+                                float p = (sec - 4.5f) / Math.max(1f, totalSec - 4.5f);
                                 float s = 1.18f - 0.28f * p;
                                 shieldRing.setScaleX(s);
                                 shieldRing.setScaleY(s);
                             }
                         } else {
                             a.cancel();
+                            holdCompleted[0] = true;
                             com.scrollbuddy.app.utils.HapticHelper.vibrateSoftThud(this, prefsHelper);
-                            grantMicroSnooze(today, logicalDay, grantReels, 1, lateNight, lateNight ? 3 : 1);
+                            if (shieldRing != null) {
+                                shieldRing.setScaleX(1f);
+                                shieldRing.setScaleY(1f);
+                            }
+                            holdBtn.setText("✓ Tap to unlock " + grantReels + " clips");
                         }
                     });
                     holdUnlockAnimator.start();
@@ -1943,7 +1983,7 @@ public class FloatingOverlayService extends Service {
                 case MotionEvent.ACTION_CANCEL:
                     if (holdUnlockAnimator != null && holdUnlockAnimator.isRunning()) {
                         holdUnlockAnimator.cancel();
-                        holdBtn.setText("Let go! Press & HOLD full 10s sigh");
+                        holdBtn.setText("Let go! Press & HOLD full " + totalSec + "s");
                         if (shieldRing != null) {
                             shieldRing.setScaleX(1f);
                             shieldRing.setScaleY(1f);
@@ -1956,9 +1996,11 @@ public class FloatingOverlayService extends Service {
         });
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private void setupStage2SemanticChallenge(
             String today,
             String logicalDay,
+            String nightKey,
             int grantReels,
             TextView prompt,
             TextView holdBtn,
@@ -1973,6 +2015,63 @@ public class FloatingOverlayService extends Service {
         holdBtn.setVisibility(View.GONE);
         if (typingContainer != null) typingContainer.setVisibility(View.GONE);
         if (swipeContainer != null) swipeContainer.setVisibility(View.GONE);
+
+        // Accessible hold-only alternative for Stage 4 (§5)
+        View accessibleFallback = shieldView != null ? shieldView.findViewById(R.id.btn_challenge_accessible_hold) : null;
+        if (accessibleFallback != null) {
+            accessibleFallback.setVisibility(View.VISIBLE);
+            accessibleFallback.setOnClickListener(v -> {
+                setShieldFocusableForTyping(false);
+                if (typingContainer != null) typingContainer.setVisibility(View.GONE);
+                if (swipeContainer != null) swipeContainer.setVisibility(View.GONE);
+                for (TextView b : opts) b.setVisibility(View.GONE);
+                accessibleFallback.setVisibility(View.GONE);
+                prompt.setText("Accessible mode: Hold for 12s, then tap to unlock " + grantReels + " dimmed clips");
+                holdBtn.setVisibility(View.VISIBLE);
+                holdBtn.setText("PRESS & HOLD 12s");
+                final boolean[] done = {false};
+                holdBtn.setOnTouchListener((hv, ev) -> {
+                    if (done[0]) {
+                        if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                            prefsHelper.recordChallengeCompleted();
+                            grantMicroSnooze(today, logicalDay, nightKey, grantReels, 2, true, false, 2);
+                        }
+                        return true;
+                    }
+                    switch (ev.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            if (hv.getParent() != null) hv.getParent().requestDisallowInterceptTouchEvent(true);
+                            if (holdUnlockAnimator != null) holdUnlockAnimator.cancel();
+                            holdUnlockAnimator = ValueAnimator.ofFloat(0f, 12f);
+                            holdUnlockAnimator.setDuration(12_000L);
+                            holdUnlockAnimator.setInterpolator(new android.view.animation.LinearInterpolator());
+                            holdUnlockAnimator.addUpdateListener(a -> {
+                                float sec = (float) a.getAnimatedValue();
+                                if (sec < 12f) {
+                                    holdBtn.setText("Holding calmly... " + Math.max(1, 12 - (int) sec) + "s");
+                                } else {
+                                    a.cancel();
+                                    done[0] = true;
+                                    com.scrollbuddy.app.utils.HapticHelper.vibrateSoftThud(this, prefsHelper);
+                                    holdBtn.setText("✓ Tap to unlock " + grantReels + " dimmed clips");
+                                }
+                            });
+                            holdUnlockAnimator.start();
+                            return true;
+                        case MotionEvent.ACTION_UP:
+                        case MotionEvent.ACTION_CANCEL:
+                            if (holdUnlockAnimator != null && holdUnlockAnimator.isRunning()) {
+                                holdUnlockAnimator.cancel();
+                                holdBtn.setText("Let go! Press & HOLD 12s");
+                            }
+                            return true;
+                        default:
+                            return false;
+                    }
+                });
+            });
+        }
+
         int mode = prefsHelper.nextSemanticMode();
 
         if (mode == 0 && typingContainer != null && typingTarget != null && typingInput != null) {
@@ -2003,7 +2102,8 @@ public class FloatingOverlayService extends Service {
                     String typed = s != null ? s.toString().trim().toLowerCase(Locale.US) : "";
                     if (typed.equals(phrase.trim().toLowerCase(Locale.US))) {
                         setShieldFocusableForTyping(false);
-                        grantMicroSnooze(today, logicalDay, grantReels, 2, true, 2);
+                        prefsHelper.recordChallengeCompleted();
+                        grantMicroSnooze(today, logicalDay, nightKey, grantReels, 2, true, false, 2);
                     }
                 }
             };
@@ -2031,7 +2131,8 @@ public class FloatingOverlayService extends Service {
             swipeSeek.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(android.widget.SeekBar sb, int p, boolean fromUser) {
                     if (fromUser && p >= 92) {
-                        grantMicroSnooze(today, logicalDay, grantReels, 2, true, 2);
+                        prefsHelper.recordChallengeCompleted();
+                        grantMicroSnooze(today, logicalDay, nightKey, grantReels, 2, true, false, 2);
                     }
                 }
                 @Override public void onStartTrackingTouch(android.widget.SeekBar sb) {
@@ -2065,7 +2166,8 @@ public class FloatingOverlayService extends Service {
                         btn.setAlpha(0.35f);
                         expected[0]++;
                         if (expected[0] > 4) {
-                            grantMicroSnooze(today, logicalDay, grantReels, 2, true, 2);
+                            prefsHelper.recordChallengeCompleted();
+                            grantMicroSnooze(today, logicalDay, nightKey, grantReels, 2, true, false, 2);
                         }
                     } else {
                         com.scrollbuddy.app.utils.HapticHelper.vibrateEdgeKnock(this, prefsHelper);
@@ -2080,15 +2182,20 @@ public class FloatingOverlayService extends Service {
     private void grantMicroSnooze(
             String today,
             String logicalDay,
+            String nightKey,
             int grantReels,
             int effectiveStage,
             boolean activateCooldownWall,
+            boolean consumeNightGrant,
             int veilMode
     ) {
         if (!isShieldAdded) return;
         long nowMs = System.currentTimeMillis();
         snoozeStartedAtMs = nowMs;
         prefsHelper.incrementSnoozesUsedToday(logicalDay);
+        if (consumeNightGrant && nightKey != null && !nightKey.isEmpty()) {
+            prefsHelper.markNightSnoozeUsed(nightKey);
+        }
         prefsHelper.drainBotEnergy(today, com.scrollbuddy.app.utils.MindfulLogic.ENERGY_SNOOZE_COST);
         prefsHelper.setSnoozeReelsRemaining(grantReels);
         long failsafeMs = com.scrollbuddy.app.utils.MindfulLogic.snoozeFailsafeMs(effectiveStage);
@@ -2133,17 +2240,21 @@ public class FloatingOverlayService extends Service {
         bot.setAccessory(prefsHelper.getBotAccessory());
 
         closeBtn.setOnClickListener(v -> {
+            prefsHelper.recordImmediateExit();
             rewardMindfulExit(AppDatabase.getTodayDateString());
             dismissPreEntryOverlay();
-            Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try { startActivity(home); } catch (Exception ignored) {}
+            ScrollCounterAccessibilityService.requestSafeBackExit(this);
         });
 
+        int delaySec = prefsHelper.getPreEntryDelaySeconds();
         continueBtn.setEnabled(false);
+        continueBtn.setAlpha(0.55f);
+        continueBtn.setText(String.format(Locale.getDefault(), "Wait %ds before watching...", delaySec));
         continueBtn.setOnClickListener(v -> {
             if (!continueBtn.isEnabled()) return;
+            lastPreEntryCompletedElapsedMs = android.os.SystemClock.elapsedRealtime();
             dismissPreEntryOverlay();
+            updateOverlayVisibility();
         });
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
@@ -2159,21 +2270,40 @@ public class FloatingOverlayService extends Service {
         try {
             windowManager.addView(preEntryView, params);
             isPreEntryAdded = true;
+            isPreEntryVisible = true;
+            if (overlayView != null) {
+                overlayView.setVisibility(View.GONE);
+                isPillCurrentlyVisible = false;
+            }
             bot.resumeAnimations();
-            // 3-second delay before Continue unlocks
+            // Live second-by-second countdown before Continue unlocks (configurable, default 30s)
             if (preEntryUnlockRunnable != null) {
                 mainHandler.removeCallbacks(preEntryUnlockRunnable);
             }
-            preEntryUnlockRunnable = () -> {
-                preEntryUnlockRunnable = null;
-                if (!isPreEntryAdded || preEntryView == null) return;
-                continueBtn.setEnabled(true);
-                continueBtn.setText("Entering intentionally");
-                continueBtn.animate().alpha(0.85f).setDuration(220L).start();
+            final long unlockAtMs = android.os.SystemClock.elapsedRealtime() + (delaySec * 1000L);
+            preEntryUnlockRunnable = new Runnable() {
+                @Override public void run() {
+                    if (!isPreEntryAdded || preEntryView == null) {
+                        preEntryUnlockRunnable = null;
+                        return;
+                    }
+                    long remMs = unlockAtMs - android.os.SystemClock.elapsedRealtime();
+                    if (remMs > 0L) {
+                        int remSec = (int) ((remMs + 999L) / 1000L);
+                        continueBtn.setText(String.format(Locale.getDefault(), "Wait %ds before watching...", remSec));
+                        mainHandler.postDelayed(this, Math.min(1000L, remMs));
+                    } else {
+                        preEntryUnlockRunnable = null;
+                        continueBtn.setEnabled(true);
+                        continueBtn.setText("Continue to Reels / Shorts");
+                        continueBtn.animate().alpha(0.92f).setDuration(220L).start();
+                    }
+                }
             };
-            mainHandler.postDelayed(preEntryUnlockRunnable, 3000L);
+            mainHandler.postDelayed(preEntryUnlockRunnable, 1000L);
         } catch (Exception ignored) {
             isPreEntryAdded = false;
+            isPreEntryVisible = false;
             preEntryView = null;
         }
     }
@@ -2183,6 +2313,7 @@ public class FloatingOverlayService extends Service {
             mainHandler.removeCallbacks(preEntryUnlockRunnable);
             preEntryUnlockRunnable = null;
         }
+        isPreEntryVisible = false;
         if (!isPreEntryAdded || preEntryView == null || windowManager == null) return;
         CuteBotView bot = preEntryView.findViewById(R.id.cute_bot_pre_entry);
         if (bot != null) bot.pauseAnimations();
@@ -2524,6 +2655,7 @@ public class FloatingOverlayService extends Service {
         } catch (Exception ignored) {
             isOverlayAdded = false;
         }
+        isPillCurrentlyVisible = false;
     }
 
     private void updatePillAccent(float ratio) {
@@ -2570,6 +2702,7 @@ public class FloatingOverlayService extends Service {
                 && PermissionHelper.canDrawOverlays(this)
                 && isTargetAppActive;
         overlayView.setVisibility(shouldShow ? View.VISIBLE : View.GONE);
+        isPillCurrentlyVisible = shouldShow;
         if (shouldShow) {
             scheduleNextRoamCheck(currentRoamInitialDelayMs());
         } else {
@@ -2638,6 +2771,7 @@ public class FloatingOverlayService extends Service {
             }
             isOverlayAdded = false;
         }
+        isPillCurrentlyVisible = false;
     }
 
     @Nullable

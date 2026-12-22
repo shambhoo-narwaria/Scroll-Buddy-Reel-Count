@@ -268,6 +268,23 @@ public class PrefsHelper {
         prefs.edit().putBoolean("bedtime_monk_mode_enabled", enabled).apply();
     }
 
+    public boolean isPreEntryGateEnabled() {
+        return prefs.getBoolean("pre_entry_gate_enabled", true);
+    }
+
+    public void setPreEntryGateEnabled(boolean enabled) {
+        prefs.edit().putBoolean("pre_entry_gate_enabled", enabled).apply();
+    }
+
+    public int getPreEntryDelaySeconds() {
+        return MindfulLogic.clampPreEntryDelaySeconds(
+                prefs.getInt("pre_entry_delay_seconds", MindfulLogic.DEFAULT_PRE_ENTRY_DELAY_SECONDS));
+    }
+
+    public void setPreEntryDelaySeconds(int seconds) {
+        prefs.edit().putInt("pre_entry_delay_seconds", MindfulLogic.clampPreEntryDelaySeconds(seconds)).apply();
+    }
+
     /** Alternates 0=START, 1=CENTER, 2=END to defeat thumb muscle memory on the ghost snooze link. */
     public int nextPolymorphicAlignment() {
         int cur = prefs.getInt("shield_ghost_align", 0);
@@ -480,7 +497,123 @@ public class PrefsHelper {
     }
 
     public int getBedtimeEndHour() {
-        return prefs.getInt(KEY_BEDTIME_END_HOUR, 7); // 7 AM
+        return prefs.getInt(KEY_BEDTIME_END_HOUR, 6); // 6 AM
+    }
+
+    public void setBedtimeWindowHours(int startHour, int endHour) {
+        prefs.edit()
+                .putInt(KEY_BEDTIME_START_HOUR, ((startHour % 24) + 24) % 24)
+                .putInt(KEY_BEDTIME_END_HOUR, ((endHour % 24) + 24) % 24)
+                .apply();
+    }
+
+    public boolean isInNightWindowNow() {
+        return MindfulLogic.isHourInWindow(
+                java.time.LocalTime.now().getHour(),
+                getBedtimeStartHour(),
+                getBedtimeEndHour());
+    }
+
+    public String getCurrentNightWindowKey() {
+        return MindfulLogic.nightWindowKey(
+                java.time.LocalDateTime.now(),
+                getBedtimeStartHour(),
+                getBedtimeEndHour());
+    }
+
+    public boolean isNightSnoozeUsed(String nightKey) {
+        return prefs.getBoolean("night_snooze_used_" + nightKey, false);
+    }
+
+    public void markNightSnoozeUsed(String nightKey) {
+        prefs.edit().putBoolean("night_snooze_used_" + nightKey, true).apply();
+    }
+
+    /** Records a short-form visit timestamp and returns total visits within the last 15 minutes. */
+    public int recordVisitAndCountIn15Min(long nowMs) {
+        String raw = prefs.getString("recent_visit_timestamps", "");
+        StringBuilder kept = new StringBuilder();
+        int count = 0;
+        if (!raw.isEmpty()) {
+            for (String part : raw.split(",")) {
+                try {
+                    long ts = Long.parseLong(part.trim());
+                    if (nowMs >= ts && nowMs - ts <= MindfulLogic.REPEATED_VISIT_WINDOW_MS) {
+                        if (kept.length() > 0) kept.append(',');
+                        kept.append(ts);
+                        count++;
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        if (kept.length() > 0) kept.append(',');
+        kept.append(nowMs);
+        count++;
+        prefs.edit().putString("recent_visit_timestamps", kept.toString()).apply();
+        return count;
+    }
+
+    public void recordBurstActiveNow(long nowMs) {
+        prefs.edit().putLong("last_burst_active_ms", nowMs).apply();
+    }
+
+    public boolean isDaytimeBurstActive(long nowMs) {
+        long last = prefs.getLong("last_burst_active_ms", 0L);
+        return last > 0L && nowMs >= last && (nowMs - last) <= 120_000L;
+    }
+
+    public void incrementWatchedClipsToday(String today) {
+        String key = "watched_clips_" + today;
+        prefs.edit().putInt(key, prefs.getInt(key, 0) + 1).apply();
+    }
+
+    public int getWatchedClipsToday(String today) {
+        return prefs.getInt("watched_clips_" + today, 0);
+    }
+
+    public void recordInterventionShown() {
+        prefs.edit().putInt("metric_interventions_shown", getInterventionsShown() + 1).apply();
+    }
+
+    public int getInterventionsShown() {
+        return prefs.getInt("metric_interventions_shown", 0);
+    }
+
+    public void recordImmediateExit() {
+        prefs.edit().putInt("metric_immediate_exits", getImmediateExits() + 1).apply();
+    }
+
+    public int getImmediateExits() {
+        return prefs.getInt("metric_immediate_exits", 0);
+    }
+
+    public void recordChallengeStarted() {
+        prefs.edit().putInt("metric_challenges_started", getChallengesStarted() + 1).apply();
+    }
+
+    public int getChallengesStarted() {
+        return prefs.getInt("metric_challenges_started", 0);
+    }
+
+    public void recordChallengeCompleted() {
+        prefs.edit().putInt("metric_challenges_completed", getChallengesCompleted() + 1).apply();
+    }
+
+    public int getChallengesCompleted() {
+        return prefs.getInt("metric_challenges_completed", 0);
+    }
+
+    /** Full local data wipe preserving core permission/toggle preferences? No — clears all local stats/history/prefs cleanly. */
+    public void clearAllLocalData() {
+        boolean overlay = isFloatingOverlayEnabled();
+        boolean shield = isLimitShieldEnabled();
+        int limit = getDailyLimit();
+        prefs.edit().clear()
+                .putBoolean(KEY_FLOATING_OVERLAY_ENABLED, overlay)
+                .putBoolean(KEY_LIMIT_SHIELD_ENABLED, shield)
+                .putInt(KEY_DAILY_LIMIT, limit)
+                .apply();
     }
 
     public void setBedtimeHours(int startHour, int endHour) {

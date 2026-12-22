@@ -296,13 +296,18 @@ public class ScrollBuddyLogicTest {
         assertEquals("2026-12-20", MindfulLogic.logicalDayKey(java.time.LocalDateTime.of(2026, 12, 21, 1, 30)));
         assertEquals("2026-12-21", MindfulLogic.logicalDayKey(java.time.LocalDateTime.of(2026, 12, 21, 5, 0)));
 
-        // Late-night window (11PM - 6AM) & Stage 0 Pre-Entry rules
+        // Late-night window (11PM - 6AM) & Stage 0 Pre-Entry rules (4m rapid bounce window)
         assertTrue(MindfulLogic.isLateNightWindow(23));
         assertTrue(MindfulLogic.isLateNightWindow(2));
         assertFalse(MindfulLogic.isLateNightWindow(14));
-        assertTrue(MindfulLogic.shouldShowPreEntryCard(false, 42_000L)); // <3m rapid bounce
-        assertFalse(MindfulLogic.shouldShowPreEntryCard(false, 200_000L));
-        assertTrue(MindfulLogic.shouldShowPreEntryCard(true, 999_999L)); // late night
+        assertTrue(MindfulLogic.shouldShowPreEntryCard(false, 42_000L));   // 42s < 4m
+        assertTrue(MindfulLogic.shouldShowPreEntryCard(false, 200_000L));  // 3m20s < 4m
+        assertFalse(MindfulLogic.shouldShowPreEntryCard(false, 250_000L)); // 4m10s >= 4m
+        assertTrue(MindfulLogic.shouldShowPreEntryCard(true, 999_999L));   // late night
+        assertEquals(30, MindfulLogic.clampPreEntryDelaySeconds(0));
+        assertEquals(5, MindfulLogic.clampPreEntryDelaySeconds(2));
+        assertEquals(30, MindfulLogic.clampPreEntryDelaySeconds(30));
+        assertEquals(120, MindfulLogic.clampPreEntryDelaySeconds(300));
 
         // Honest exit requires >= 3m away
         assertFalse(MindfulLogic.isHonestMindfulExit(1000L, 60_000L));
@@ -333,7 +338,7 @@ public class ScrollBuddyLogicTest {
     public void honestExitAndSnoozeExpiry_rulesHold() {
         // Spark is only honest when the user stays away >= 3 minutes
         assertFalse(MindfulLogic.isHonestMindfulExit(1_000L, 5_000L));
-        assertTrue(MindfulLogic.isHonestMindfulExit(1_000L, 1_000L + MindfulLogic.RAPID_REENTRY_WINDOW_MS));
+        assertTrue(MindfulLogic.isHonestMindfulExit(1_000L, 1_000L + MindfulLogic.HONEST_EXIT_WINDOW_MS));
     }
 
     @Test
@@ -343,5 +348,53 @@ public class ScrollBuddyLogicTest {
         assertTrue(PrefsHelper.isHourInSchedule(9, 9, 17));
         assertTrue(PrefsHelper.isHourInSchedule(16, 9, 17));
         assertFalse(PrefsHelper.isHourInSchedule(17, 9, 17));
+    }
+
+    @Test
+    public void pillVisibilityResync_andYoutubeShortIdentityFilter_workAccurately() {
+        // If local cache thinks pill is visible, but overlay service restarted (actual=false), MUST resend!
+        assertTrue(MindfulLogic.shouldResendPillVisibility(true, false, true));
+        assertFalse(MindfulLogic.shouldResendPillVisibility(true, true, true));
+        assertFalse(MindfulLogic.shouldResendPillVisibility(false, false, false));
+        assertTrue(MindfulLogic.shouldResendPillVisibility(false, true, false));
+
+        // YouTube Shorts identity filter keeps real creator/title/subscribe labels and rejects UI chrome
+        assertTrue(MindfulLogic.isStableYoutubeShortIdentityText("@Fireship"));
+        assertTrue(MindfulLogic.isStableYoutubeShortIdentityText("Subscribe to @TechChannel"));
+        assertTrue(MindfulLogic.isStableYoutubeShortIdentityText("How Android Accessibility works #shorts"));
+        assertFalse(MindfulLogic.isStableYoutubeShortIdentityText("Shorts"));
+        assertFalse(MindfulLogic.isStableYoutubeShortIdentityText("Subscribe"));
+        assertFalse(MindfulLogic.isStableYoutubeShortIdentityText("Like this video along with 12K other people"));
+        assertFalse(MindfulLogic.isStableYoutubeShortIdentityText("View 456 comments"));
+        assertFalse(MindfulLogic.isStableYoutubeShortIdentityText("12K"));
+        assertFalse(MindfulLogic.isStableYoutubeShortIdentityText("4.2M"));
+        assertFalse(MindfulLogic.isStableYoutubeShortIdentityText("0:15"));
+    }
+
+    @Test
+    public void specGaps_burstB_repeatedVisits_nightWindowKey_andHoldDurationWork() {
+        // Burst B: 10 transitions spread across 2 minutes (not Burst A, which requires <4s gaps in 30s)
+        var tenInTwoMin = Arrays.asList(
+                10_000L, 20_000L, 30_000L, 40_000L, 50_000L,
+                60_000L, 70_000L, 80_000L, 90_000L, 100_000L);
+        assertTrue(MindfulLogic.isFastSwipeBurst(tenInTwoMin, 110_000L));
+
+        // Repeated visits (>=3 in 15m) triggers Stage 0 Pre-Entry even when msSinceExit > 4m
+        assertTrue(MindfulLogic.shouldShowPreEntryCard(false, 300_000L, 3));
+        assertFalse(MindfulLogic.shouldShowPreEntryCard(false, 300_000L, 2));
+
+        // 12s hold during daytime burst vs 10s normal hold
+        assertEquals(12_000L, MindfulLogic.firstSnoozeHoldDurationMs(true));
+        assertEquals(10_000L, MindfulLogic.firstSnoozeHoldDurationMs(false));
+
+        // Configurable night window & stable nightWindowKey across 05:00 reset
+        assertTrue(MindfulLogic.isHourInWindow(23, 22, 6));
+        assertTrue(MindfulLogic.isHourInWindow(5, 22, 6));
+        assertFalse(MindfulLogic.isHourInWindow(6, 22, 6));
+        String beforeFive = MindfulLogic.nightWindowKey(java.time.LocalDateTime.of(2026, 12, 21, 4, 50), 23, 6);
+        String afterFive = MindfulLogic.nightWindowKey(java.time.LocalDateTime.of(2026, 12, 21, 5, 10), 23, 6);
+        String elevenPmPrev = MindfulLogic.nightWindowKey(java.time.LocalDateTime.of(2026, 12, 20, 23, 30), 23, 6);
+        assertEquals(elevenPmPrev, beforeFive);
+        assertEquals(elevenPmPrev, afterFive);
     }
 }

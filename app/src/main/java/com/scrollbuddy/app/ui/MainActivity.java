@@ -219,8 +219,13 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setupPermissionButtons() {
-        binding.btnPermAccessibility.setOnClickListener(v ->
-                PermissionHelper.openAccessibilitySettings(this));
+        binding.btnPermAccessibility.setOnClickListener(v -> {
+            if (PermissionHelper.isAccessibilityServiceEnabled(this)) {
+                PermissionHelper.openAccessibilitySettings(this);
+            } else {
+                showAccessibilityDisclosureDialog();
+            }
+        });
 
         binding.btnPermOverlay.setOnClickListener(v ->
                 PermissionHelper.openOverlaySettings(this));
@@ -426,8 +431,34 @@ public class MainActivity extends AppCompatActivity {
             com.scrollbuddy.app.utils.HapticHelper.vibrateIslandGlideHard(this, prefsHelper);
         });
 
+        binding.switchPreEntryGate.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (isUpdatingSwitches) {
+                return;
+            }
+            prefsHelper.setPreEntryGateEnabled(isChecked);
+            binding.chipGroupPreEntryDelay.setVisibility(isChecked ? View.VISIBLE : View.GONE);
+            if (!isChecked) {
+                FloatingOverlayService.dismissPreEntryCard(this);
+            }
+        });
+
+        binding.chipGroupPreEntryDelay.setOnCheckedStateChangeListener((group, checkedIds) -> {
+            if (isUpdatingSwitches || checkedIds == null || checkedIds.isEmpty()) {
+                return;
+            }
+            int id = checkedIds.get(0);
+            int sec = id == R.id.chip_pre_entry_10s ? 10
+                    : id == R.id.chip_pre_entry_15s ? 15
+                    : id == R.id.chip_pre_entry_60s ? 60
+                    : 30;
+            prefsHelper.setPreEntryDelaySeconds(sec);
+            Toast.makeText(this, "Re-open pause timer set to " + sec + "s", Toast.LENGTH_SHORT).show();
+        });
+
         binding.btnCustomAlternative.setOnClickListener(v -> showCustomAlternativeDialog());
         binding.btnResetToday.setOnClickListener(v -> showResetTodayDialog());
+        binding.btnClearAllData.setOnClickListener(v -> showClearAllLocalDataDialog());
+        binding.btnNightWindow.setOnClickListener(v -> showNightWindowDialog());
 
         binding.btnViewHistory.setOnClickListener(v ->
                 startActivity(new Intent(this, HistoryActivity.class)));
@@ -453,6 +484,7 @@ public class MainActivity extends AppCompatActivity {
 
         binding.switchStrictMode.setChecked(prefsHelper.isStrictModeEnabled());
         binding.switchBedtimeShield.setChecked(prefsHelper.isBedtimeScheduleEnabled());
+        updateBedtimeWindowLabel();
         boolean hapticsOn = prefsHelper.isHapticsEnabled();
         binding.switchHaptics.setChecked(hapticsOn);
         binding.chipGroupHapticIntensity.setVisibility(hapticsOn ? View.VISIBLE : View.GONE);
@@ -461,6 +493,16 @@ public class MainActivity extends AppCompatActivity {
                 intensity == PrefsHelper.HAPTIC_GENTLE ? R.id.chip_haptic_gentle
                         : intensity == PrefsHelper.HAPTIC_STRONG ? R.id.chip_haptic_strong
                         : R.id.chip_haptic_hard);
+
+        boolean preEntryOn = prefsHelper.isPreEntryGateEnabled();
+        binding.switchPreEntryGate.setChecked(preEntryOn);
+        binding.chipGroupPreEntryDelay.setVisibility(preEntryOn ? View.VISIBLE : View.GONE);
+        int preEntrySec = prefsHelper.getPreEntryDelaySeconds();
+        binding.chipGroupPreEntryDelay.check(
+                preEntrySec <= 10 ? R.id.chip_pre_entry_10s
+                        : preEntrySec <= 15 ? R.id.chip_pre_entry_15s
+                        : preEntrySec >= 60 ? R.id.chip_pre_entry_60s
+                        : R.id.chip_pre_entry_30s);
 
         int style = prefsHelper.getBotStyle();
         int accessory = prefsHelper.getBotAccessory();
@@ -599,6 +641,84 @@ public class MainActivity extends AppCompatActivity {
                     String text = et.getText() != null ? et.getText().toString().trim() : "";
                     prefsHelper.setCustomAlternative(text);
                     Toast.makeText(this, "Saved your break activity", Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    private void showAccessibilityDisclosureDialog() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Accessibility Service Disclosure")
+                .setMessage("ScrollBuddy uses Android's Accessibility Service strictly to detect when you are viewing Instagram Reels or YouTube Shorts so it can count clips and show mindful breaks.\n\n"
+                        + "• Only Instagram and YouTube layout structure is inspected.\n"
+                        + "• Private messages, passwords, typed text, and screenshots are NEVER read or stored.\n"
+                        + "• 100% offline — zero data ever leaves your device.\n"
+                        + "• You can disable this permission anytime in Android Settings.")
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton("Continue to Settings", (d, w) ->
+                        PermissionHelper.openAccessibilitySettings(this))
+                .show();
+    }
+
+    private void showNightWindowDialog() {
+        final String[] labels = {
+                "9:00 PM – 6:00 AM",
+                "10:00 PM – 6:00 AM",
+                "11:00 PM – 6:00 AM (Default)",
+                "11:00 PM – 7:00 AM",
+                "12:00 AM – 7:00 AM"
+        };
+        final int[][] hours = {{21, 6}, {22, 6}, {23, 6}, {23, 7}, {0, 7}};
+        int curStart = prefsHelper.getBedtimeStartHour();
+        int curEnd = prefsHelper.getBedtimeEndHour();
+        int checked = 2;
+        for (int i = 0; i < hours.length; i++) {
+            if (hours[i][0] == curStart && hours[i][1] == curEnd) {
+                checked = i;
+                break;
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Night / Wind-Down Window")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    prefsHelper.setBedtimeWindowHours(hours[which][0], hours[which][1]);
+                    updateBedtimeWindowLabel();
+                    Toast.makeText(this, "Night window set to " + labels[which], Toast.LENGTH_SHORT).show();
+                    dialog.dismiss();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void updateBedtimeWindowLabel() {
+        int s = prefsHelper.getBedtimeStartHour();
+        int e = prefsHelper.getBedtimeEndHour();
+        binding.tvBedtimeWindowTitle.setText("Bedtime Shield (" + formatHour12(s) + " – " + formatHour12(e) + ")");
+    }
+
+    private static String formatHour12(int hour24) {
+        int h = hour24 % 12;
+        if (h == 0) h = 12;
+        return h + (hour24 < 12 ? " AM" : " PM");
+    }
+
+    private void showClearAllLocalDataDialog() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Clear All Local Data?")
+                .setMessage("This permanently deletes all saved scroll history, streaks, Spark points, and session metrics from this device.")
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton("Clear All", (d, w) -> {
+                    prefsHelper.clearAllLocalData();
+                    prefsHelper.bumpResetVersion();
+                    FloatingOverlayService.hideLimitShield(this);
+                    FloatingOverlayService.dismissPreEntryCard(this);
+                    AppDatabase.databaseWriteExecutor.execute(() -> {
+                        database.dailyCountDao().deleteAll();
+                        ScrollBuddyWidgetProvider.requestUpdate(getApplicationContext());
+                    });
+                    syncSwitchesWithState();
+                    updateDailyLimitUi(0);
+                    updateWatchTimeUi();
+                    Toast.makeText(this, "All local data cleared", Toast.LENGTH_SHORT).show();
                 })
                 .show();
     }

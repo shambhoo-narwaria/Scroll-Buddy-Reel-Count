@@ -30,6 +30,9 @@ public interface DailyCountDao {
     @Query("DELETE FROM daily_counts WHERE date = :date")
     void resetDate(String date);
 
+    @Query("DELETE FROM daily_counts")
+    void deleteAll();
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     long insertIfAbsent(DailyCount dailyCount);
 

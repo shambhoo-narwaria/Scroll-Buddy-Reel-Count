@@ -53,7 +53,9 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             "clips_viewer_view_pager",
             "clips_viewer_root",
             "clips_swipe_refresh_container",
-            "clips_viewer_video_layout"
+            "clips_viewer_video_layout",
+            "clips_viewer_fragment",
+            "clips_video_player"
     );
 
     // Indicators that the user is on Instagram Home / Feed / Stories (NOT Reels viewer)
@@ -132,9 +134,11 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             "pivot_bar"
     ));
 
+    private static volatile ScrollCounterAccessibilityService activeInstance;
     private PrefsHelper prefsHelper;
     private DailyCountDao dailyCountDao;
     private Handler mainHandler;
+    private long lastClipStartElapsedMs = 0L;
 
     private long lastInstagramCountTime = 0L;
     private long lastYoutubeCountTime = 0L;
@@ -158,6 +162,22 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
     private final com.scrollbuddy.app.utils.ShortPageTracker youtubeTracker = new com.scrollbuddy.app.utils.ShortPageTracker();
     private final Runnable settleYoutube = () -> settleYoutubePage();
     private final Runnable recheckWindow = () -> reconcileWindow(getRootInActiveWindow());
+    private final Runnable recheckWindowSlow = () -> reconcileWindow(getRootInActiveWindow());
+    private final Runnable finalClipFailsafeRunnable = this::triggerFinalClipFailsafe;
+
+    private void triggerFinalClipFailsafe() {
+        if (activeShortPackage.isEmpty() || FloatingOverlayService.isShieldVisible) return;
+        if (prefsHelper == null || !prefsHelper.isLimitShieldEnabled() || prefsHelper.isSnoozeActive()) return;
+        if (!PermissionHelper.canDrawOverlays(this)) return;
+        int limit = prefsHelper.getDailyLimit();
+        if (limit > 0 && cachedTodayTotal >= limit) {
+            lastShieldTriggerTime = SystemClock.elapsedRealtime();
+            isShieldCurrentlyShown = true;
+            setPillVisible(false);
+            vibratePattern();
+            FloatingOverlayService.showLimitShield(this, cachedTodayTotal, limit, false);
+        }
+    }
     private boolean isShieldCurrentlyShown = false;
     private volatile int cachedTodayTotal = 0;
     private volatile int cachedIgCount = 0;
@@ -174,7 +194,10 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
     };
 
     private void setPillVisible(boolean visible) {
-        if (pillVisible == visible) return;
+        if (!com.scrollbuddy.app.utils.MindfulLogic.shouldResendPillVisibility(
+                pillVisible, FloatingOverlayService.isPillCurrentlyVisible, visible)) {
+            return;
+        }
         pillVisible = visible;
         FloatingOverlayService.notifyTargetAppActive(this, visible);
     }
@@ -192,15 +215,20 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             // Switched to a real non-target app (Launcher, Chrome, WhatsApp, etc.)
             isTargetAppForeground = false;
             if (!activeShortPackage.isEmpty()) {
+                recordDwellWatchIfQualified(SystemClock.elapsedRealtime());
                 activeShortPackage = "";
                 if (prefsHelper != null) prefsHelper.setLastShortExitMs(System.currentTimeMillis());
                 FloatingOverlayService.setShortSession(this, false);
             }
+            lastClipStartElapsedMs = 0L;
             lastInstagramIndex = -1;
             lastYoutubeIndex = -1;
             lastYoutubeSignature = "";
             youtubeTracker.reset();
-            if (mainHandler != null) mainHandler.removeCallbacks(settleYoutube);
+            if (mainHandler != null) {
+                mainHandler.removeCallbacks(settleYoutube);
+                mainHandler.removeCallbacks(finalClipFailsafeRunnable);
+            }
             updateWatchTimeSession(false);
             setPillVisible(false);
             FloatingOverlayService.dismissPreEntryCard(this);
@@ -247,6 +275,26 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             return;
         }
 
+        // While the Stage 0 Pre-Entry pause gate is covering the video player, never dismiss it
+        // just because the occluded video nodes aren't visible — only dismiss if the user switched tabs.
+        if (FloatingOverlayService.isPreEntryVisible) {
+            boolean switchedAway = hasUserSwitchedAwayFromShortForm(ig, root);
+            if (switchedAway) {
+                FloatingOverlayService.dismissPreEntryCard(this);
+                activeShortPackage = "";
+                FloatingOverlayService.setShortSession(this, false);
+                lastInstagramIndex = -1;
+                lastYoutubeIndex = -1;
+                youtubeTracker.reset();
+                updateWatchTimeSession(false);
+                setPillVisible(false);
+            } else {
+                activeShortPackage = pkg;
+                setPillVisible(false);
+            }
+            return;
+        }
+
         isShieldCurrentlyShown = false;
         boolean shortForm = (ig && isInsideInstagramReels(root)) || (yt && isInsideYoutubeShorts(root));
         boolean changed = !activeShortPackage.equals(shortForm ? pkg : "");
@@ -257,30 +305,49 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
                 FloatingOverlayService.setShortSession(this, shortForm);
             }
             if (wasInShort && !shortForm && prefsHelper != null) {
+                recordDwellWatchIfQualified(SystemClock.elapsedRealtime());
+                lastClipStartElapsedMs = 0L;
+                if (mainHandler != null) mainHandler.removeCallbacks(finalClipFailsafeRunnable);
                 prefsHelper.setLastShortExitMs(System.currentTimeMillis());
                 FloatingOverlayService.dismissPreEntryCard(this);
             }
             if (shortForm && prefsHelper != null) {
+                lastClipStartElapsedMs = SystemClock.elapsedRealtime();
                 // Honest Spark: credited only if the user stayed away >= 3 minutes
                 prefsHelper.settlePendingExit(System.currentTimeMillis(), true);
                 String logicalDay = prefsHelper.getLogicalDayKey();
                 int visits = prefsHelper.incrementShortVisitsToday(logicalDay);
                 long nowWall = System.currentTimeMillis();
+                int visits15m = prefsHelper.recordVisitAndCountIn15Min(nowWall);
                 long lastExit = prefsHelper.getLastShortExitMs();
                 long msSinceExit = lastExit > 0L ? (nowWall - lastExit) : -1L;
                 int hour = java.time.LocalTime.now().getHour();
-                boolean lateNight = com.scrollbuddy.app.utils.MindfulLogic.isLateNightWindow(hour);
+                boolean lateNight = prefsHelper.isInNightWindowNow();
                 long elapsed = SystemClock.elapsedRealtime();
-                if (PermissionHelper.canDrawOverlays(this)
-                        && elapsed - lastPreEntryTime > 45_000L
+                boolean recentlyCompleted = FloatingOverlayService.lastPreEntryCompletedElapsedMs > 0L
+                        && (elapsed - FloatingOverlayService.lastPreEntryCompletedElapsedMs < 45_000L);
+                if (prefsHelper.isPreEntryGateEnabled()
+                        && PermissionHelper.canDrawOverlays(this)
+                        && !recentlyCompleted
                         && cachedTodayTotal < prefsHelper.getDailyLimit()
-                        && com.scrollbuddy.app.utils.MindfulLogic.shouldShowPreEntryCard(lateNight, msSinceExit)) {
+                        && com.scrollbuddy.app.utils.MindfulLogic.shouldShowPreEntryCard(lateNight, msSinceExit, visits15m)) {
                     lastPreEntryTime = elapsed;
-                    String reason = lateNight
-                            ? String.format(Locale.getDefault(), "%02d:%02d · Wind-Down Mode",
-                                    hour, java.time.LocalTime.now().getMinute())
-                            : String.format(Locale.getDefault(), "Back %ds after closing (%d visits today)",
-                                    Math.max(1, (int) (msSinceExit / 1000L)), visits);
+                    int mins = (int) (Math.max(0L, msSinceExit) / 60_000L);
+                    int secs = (int) ((Math.max(0L, msSinceExit) % 60_000L) / 1000L);
+                    String sinceText = mins > 0
+                            ? String.format(Locale.getDefault(), "%dm %ds", mins, secs)
+                            : String.format(Locale.getDefault(), "%ds", Math.max(1, secs));
+                    String reason;
+                    if (lateNight) {
+                        reason = String.format(Locale.getDefault(), "%02d:%02d · Wind-Down Mode",
+                                hour, java.time.LocalTime.now().getMinute());
+                    } else if (visits15m >= com.scrollbuddy.app.utils.MindfulLogic.REPEATED_VISIT_THRESHOLD) {
+                        reason = String.format(Locale.getDefault(), "%d visits in 15 min (%d today)", visits15m, visits);
+                    } else {
+                        reason = String.format(Locale.getDefault(), "Back %s after closing (%d visits today)",
+                                sinceText, visits);
+                    }
+                    setPillVisible(false);
                     FloatingOverlayService.showPreEntryCard(this, reason, lateNight);
                 }
             }
@@ -295,7 +362,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
                 shortForm,
                 prefsHelper != null && prefsHelper.isFloatingOverlayEnabled(),
                 PermissionHelper.canDrawOverlays(this),
-                false
+                FloatingOverlayService.isPreEntryVisible
         );
         setPillVisible(showPill);
         updateWatchTimeSession(shortForm);
@@ -315,11 +382,57 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        activeInstance = this;
         prefsHelper = new PrefsHelper(this);
         dailyCountDao = AppDatabase.getInstance(this).dailyCountDao();
         mainHandler = new Handler(Looper.getMainLooper());
         NotificationHelper.createNotificationChannel(this);
         refreshCachedTodayCount();
+    }
+
+    /**
+     * Verified safe exit (§7.2): attempts a single GLOBAL_ACTION_BACK first; if the user
+     * is still inside Reels/Shorts after 380ms, falls back cleanly to Android Home.
+     */
+    public static void requestSafeBackExit(Context context) {
+        ScrollCounterAccessibilityService svc = activeInstance;
+        if (svc == null || svc.mainHandler == null) {
+            goHomeFallback(context);
+            return;
+        }
+        svc.mainHandler.post(() -> {
+            boolean backed = svc.performGlobalAction(GLOBAL_ACTION_BACK);
+            if (!backed) {
+                goHomeFallback(svc);
+                return;
+            }
+            svc.mainHandler.postDelayed(() -> {
+                AccessibilityNodeInfo root = svc.getRootInActiveWindow();
+                String pkg = root != null && root.getPackageName() != null ? root.getPackageName().toString() : "";
+                boolean stillInFeed = (PACKAGE_INSTAGRAM.equals(pkg) && svc.isInsideInstagramReels(root))
+                        || (PACKAGE_YOUTUBE.equals(pkg) && svc.isInsideYoutubeShorts(root));
+                if (stillInFeed) {
+                    goHomeFallback(svc);
+                }
+            }, 380L);
+        });
+    }
+
+    private static void goHomeFallback(Context context) {
+        android.content.Intent home = new android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_HOME)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            context.startActivity(home);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void recordDwellWatchIfQualified(long nowElapsedMs) {
+        if (prefsHelper != null && lastClipStartElapsedMs > 0L
+                && (nowElapsedMs - lastClipStartElapsedMs) >= com.scrollbuddy.app.utils.MindfulLogic.WATCH_DWELL_THRESHOLD_MS) {
+            prefsHelper.incrementWatchedClipsToday(AppDatabase.getTodayDateString());
+        }
     }
 
     private void refreshCachedTodayCount() {
@@ -371,12 +484,14 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             return;
         }
 
-        // Fast-path tab clicks for zero-latency shield show/hide
+        // Fast-path tab clicks for zero-latency shield / pre-entry show/hide
         if (eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             boolean breakLock = prefsHelper.isMindfulBreakActive(System.currentTimeMillis());
-            if (!breakLock && FloatingOverlayService.isShieldVisible && isClickOnNonShortFormTab(isInstagram, event)) {
+            if (!breakLock && (FloatingOverlayService.isShieldVisible || FloatingOverlayService.isPreEntryVisible)
+                    && isClickOnNonShortFormTab(isInstagram, event)) {
                 isShieldCurrentlyShown = false;
                 FloatingOverlayService.hideLimitShield(this);
+                FloatingOverlayService.dismissPreEntryCard(this);
                 activeShortPackage = "";
                 FloatingOverlayService.setShortSession(this, false);
                 setPillVisible(false);
@@ -385,7 +500,9 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
                 triggerShieldImmediatelyIfBlocked(isInstagram);
             }
             mainHandler.removeCallbacks(recheckWindow);
-            mainHandler.postDelayed(recheckWindow, 140L);
+            mainHandler.removeCallbacks(recheckWindowSlow);
+            mainHandler.postDelayed(recheckWindow, 150L);
+            mainHandler.postDelayed(recheckWindowSlow, 450L);
         }
 
         long nowMs = SystemClock.elapsedRealtime();
@@ -400,7 +517,9 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         }
         if (windowEvent) {
             mainHandler.removeCallbacks(recheckWindow);
+            mainHandler.removeCallbacks(recheckWindowSlow);
             mainHandler.postDelayed(recheckWindow, 180L);
+            mainHandler.postDelayed(recheckWindowSlow, 500L);
         }
         mainHandler.removeCallbacks(foregroundWatcher);
         if (isTargetAppForeground) mainHandler.postDelayed(foregroundWatcher, FOREGROUND_CHECK_INTERVAL_MS);
@@ -412,7 +531,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         }
 
         if (!activeShortPackage.equals(packageName)) return;
-        if (FloatingOverlayService.isShieldVisible) return;
+        if (FloatingOverlayService.isShieldVisible || FloatingOverlayService.isPreEntryVisible) return;
 
         if (isYoutube && (isScrollEvent
                 || eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
@@ -791,11 +910,16 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             String lower = sourceId.toLowerCase(Locale.US);
             for (String keyword : YOUTUBE_SHORTS_ID_KEYWORDS) {
                 if (lower.contains(keyword)) {
-                    return isNodeFullscreen(source, 0.75f, 0.55f);
+                    return true;
                 }
             }
         }
-        return isNodeFullscreen(source, 0.75f, 0.55f);
+        CharSequence clsCs = source.getClassName();
+        String cls = clsCs != null ? clsCs.toString() : "";
+        if (cls.contains("RecyclerView") || cls.contains("ViewPager")) {
+            return isNodeFullscreen(source, 0.65f, 0.45f);
+        }
+        return isNodeFullscreen(source, 0.70f, 0.50f);
     }
 
     private boolean isNodeFullscreen(AccessibilityNodeInfo node, float widthRatio, float heightRatio) {
@@ -811,16 +935,27 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
     }
 
     private boolean isInsideInstagramReels(AccessibilityNodeInfo root) {
-        if (root == null
-                || isAnyTabSelected(root, PACKAGE_INSTAGRAM, INSTAGRAM_NON_REELS_TABS)
-                || hasAnyVisibleViewId(root, PACKAGE_INSTAGRAM, INSTAGRAM_HOME_INDICATOR_IDS, false)) {
+        if (root == null) {
             return false;
         }
-        // Strict full-screen Reels viewer works whether opened from the Reels tab, Feed, Explore, or DM.
+        // 1. Strict full-screen Reels viewer is positive proof (even if Home fragments linger in backstack
+        //    or the Reel was opened from Feed, Explore, or DMs).
         if (hasAnyVisibleViewId(root, PACKAGE_INSTAGRAM, INSTAGRAM_REELS_VIEWER_IDS, true)) {
             return true;
         }
-        return isShortTabSelected(root, true, 0, new int[]{0}) && hasFullscreenViewPager2(root);
+        // 2. Reject if a non-Reels bottom tab is explicitly selected.
+        if (isAnyTabSelected(root, PACKAGE_INSTAGRAM, INSTAGRAM_NON_REELS_TABS)) {
+            return false;
+        }
+        // 3. Trust an explicitly selected Reels bottom tab immediately (even while first Reel is loading
+        //    or when Instagram uses RecyclerView/custom pager instead of ViewPager2).
+        if (isShortTabSelected(root, true, 0, new int[]{0})) {
+            return true;
+        }
+        if (hasAnyVisibleViewId(root, PACKAGE_INSTAGRAM, INSTAGRAM_HOME_INDICATOR_IDS, false)) {
+            return false;
+        }
+        return false;
     }
 
     private boolean isInsideYoutubeShorts(AccessibilityNodeInfo root) {
@@ -929,8 +1064,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         if (node == null || depth > MAX_TRAVERSAL_DEPTH || visited[0]++ >= MAX_TRAVERSAL_NODES) return false;
         if (node.isVisibleToUser() && node.isSelected()) {
             String id = node.getViewIdResourceName();
-            CharSequence description = node.getContentDescription();
-            String label = description == null ? "" : description.toString().trim().toLowerCase(Locale.US);
+            String label = extractTabLabel(node);
             if (instagram ? (id != null && id.endsWith(":id/clips_tab")) || label.equals("reels") || label.startsWith("reels,")
                     : (id != null && (id.endsWith(":id/shorts_tab") || id.endsWith(":id/reel_tab")))
                     || label.equals("shorts") || label.startsWith("shorts,")) return true;
@@ -941,10 +1075,19 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         return false;
     }
 
+    private String extractTabLabel(AccessibilityNodeInfo node) {
+        if (node == null) return "";
+        CharSequence desc = node.getContentDescription();
+        if (desc != null && desc.length() > 0) {
+            return desc.toString().trim().toLowerCase(Locale.US);
+        }
+        CharSequence text = node.getText();
+        return text == null ? "" : text.toString().trim().toLowerCase(Locale.US);
+    }
+
     private boolean hasShortTabLabel(AccessibilityNodeInfo node, boolean instagram, int depth) {
         if (node == null || depth > 2) return false;
-        CharSequence desc = node.getContentDescription();
-        String label = desc == null ? "" : desc.toString().trim().toLowerCase(Locale.US);
+        String label = extractTabLabel(node);
         String expected = instagram ? "reels" : "shorts";
         if (label.equals(expected) || label.startsWith(expected + ",")) return true;
         for (int i = 0; i < node.getChildCount(); i++) {
@@ -1212,8 +1355,8 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
     private String extractYoutubeStableLowerText(AccessibilityNodeInfo root) {
         if (root == null) return "";
         int screenH = getResources().getDisplayMetrics().heightPixels;
-        int minY = (int) (screenH * 0.52f);
-        int maxY = (int) (screenH * 0.92f);
+        int minY = (int) (screenH * 0.45f);
+        int maxY = (int) (screenH * 0.94f);
         StringBuilder sb = new StringBuilder();
         collectYoutubeLowerIdentity(root, minY, maxY, new Rect(), sb, 0, new int[]{0});
         return sb.toString();
@@ -1228,50 +1371,30 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             int depth,
             int[] visited
     ) {
-        if (node == null || depth > 18 || visited[0]++ >= 180 || out.length() >= 100) return;
+        if (node == null || depth > 26 || visited[0]++ >= 420 || out.length() >= 140) return;
         if (node.isVisibleToUser()) {
-            CharSequence cs = node.getText();
-            if (cs != null && cs.length() >= 3) {
-                String t = cs.toString().trim();
-                if (isStableYoutubeIdentityText(t)) {
-                    node.getBoundsInScreen(bounds);
-                    int cy = bounds.centerY();
-                    if (!bounds.isEmpty() && cy >= minY && cy <= maxY) {
-                        out.append(t).append('|');
-                    }
+            CharSequence textCs = node.getText();
+            CharSequence descCs = node.getContentDescription();
+            String candidate = null;
+            if (textCs != null && textCs.length() >= 3
+                    && com.scrollbuddy.app.utils.MindfulLogic.isStableYoutubeShortIdentityText(textCs.toString())) {
+                candidate = textCs.toString().trim();
+            } else if (descCs != null && descCs.length() >= 3
+                    && com.scrollbuddy.app.utils.MindfulLogic.isStableYoutubeShortIdentityText(descCs.toString())) {
+                candidate = descCs.toString().trim();
+            }
+            if (candidate != null) {
+                node.getBoundsInScreen(bounds);
+                int cy = bounds.centerY();
+                if (!bounds.isEmpty() && cy >= minY && cy <= maxY) {
+                    out.append(candidate).append('|');
                 }
             }
         }
         int childCount = node.getChildCount();
-        for (int i = 0; i < childCount && out.length() < 100; i++) {
+        for (int i = 0; i < childCount && out.length() < 140; i++) {
             collectYoutubeLowerIdentity(node.getChild(i), minY, maxY, bounds, out, depth + 1, visited);
         }
-    }
-
-    private static boolean isStableYoutubeIdentityText(String text) {
-        if (text == null || text.length() < 3) return false;
-        String lower = text.toLowerCase(Locale.US);
-        if (lower.equals("shorts") || lower.equals("subscribe") || lower.equals("subscribed")
-                || lower.equals("like") || lower.equals("dislike") || lower.equals("comment")
-                || lower.equals("comments") || lower.equals("share") || lower.equals("remix")
-                || lower.equals("home") || lower.equals("subscriptions") || lower.equals("you")
-                || lower.equals("library") || lower.equals("search") || lower.equals("live")) {
-            return false;
-        }
-        // Skip purely numeric / compact counters like "12K", "4.2M", "345", "0:15"
-        boolean hasLetter = false;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (Character.isLetter(c)) {
-                // Ignore trailing K/M/B unit if everything before it is digits/punctuation
-                if (i == text.length() - 1 && (c == 'K' || c == 'k' || c == 'M' || c == 'm' || c == 'B' || c == 'b')) {
-                    continue;
-                }
-                hasLetter = true;
-                break;
-            }
-        }
-        return hasLetter;
     }
 
     private void handleYoutubeScroll(AccessibilityEvent event, AccessibilityNodeInfo rootNode) {
@@ -1299,9 +1422,12 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         }
 
         // YouTube Shorts recycles a single-item viewport so fromIndex/toIndex often stays 0->0.
-        // Accept a real vertical swipe (dy >= 35px) or a changed visible Short text signature.
+        // Accept a real vertical swipe (dy >= 35px) or a changed visible Short identity (text or contentDesc).
         boolean realVerticalSwipe = (dy >= MIN_VERTICAL_SCROLL_DELTA_PX);
-        String currentSignature = extractYoutubeShortSignature(rootNode);
+        String currentSignature = extractYoutubePageIdentity(rootNode);
+        if (currentSignature.isEmpty()) {
+            currentSignature = extractYoutubeShortSignature(rootNode);
+        }
         boolean contentChanged = !currentSignature.isEmpty()
                 && !lastYoutubeSignature.isEmpty()
                 && !currentSignature.equals(lastYoutubeSignature);
@@ -1320,6 +1446,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
         lastYoutubeIndex = nextIndex;
         if (!currentSignature.isEmpty()) {
             lastYoutubeSignature = currentSignature;
+            youtubeTracker.observe(currentSignature, now);
         }
 
         if (prefsHelper.isDebugModeEnabled()) {
@@ -1349,25 +1476,23 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             int depth,
             int[] visitedCount
     ) {
-        if (node == null || depth > 14 || visitedCount[0] >= 100 || out.length() >= 120) {
+        if (node == null || depth > 24 || visitedCount[0] >= 320 || out.length() >= 140) {
             return;
         }
         visitedCount[0]++;
 
         if (node.isVisibleToUser()) {
             CharSequence text = node.getText();
-            if (text != null) {
-                String t = text.toString().trim();
-                if (t.length() >= 3 && !t.equalsIgnoreCase("Shorts")
-                        && !t.equalsIgnoreCase("Subscribe")
-                        && !t.equalsIgnoreCase("Subscribed")) {
-                    out.append(t).append('|');
-                }
+            CharSequence desc = node.getContentDescription();
+            if (text != null && com.scrollbuddy.app.utils.MindfulLogic.isStableYoutubeShortIdentityText(text.toString())) {
+                out.append(text.toString().trim()).append('|');
+            } else if (desc != null && com.scrollbuddy.app.utils.MindfulLogic.isStableYoutubeShortIdentityText(desc.toString())) {
+                out.append(desc.toString().trim()).append('|');
             }
         }
 
         int childCount = node.getChildCount();
-        for (int i = 0; i < childCount && out.length() < 120; i++) {
+        for (int i = 0; i < childCount && out.length() < 140; i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child != null) {
                 collectYoutubeTextSignature(child, out, depth + 1, visitedCount);
@@ -1407,10 +1532,12 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
 
         ScrollBuddyWidgetProvider.requestUpdate(getApplicationContext());
 
-        // Track rapid scrolling within the 30s velocity window (Stage 1 Binge Burst).
+        // Track rapid scrolling within the 2-minute velocity window (Burst A: 5/30s, Burst B: 10/2m)
         long now = SystemClock.elapsedRealtime();
+        recordDwellWatchIfQualified(now);
+        lastClipStartElapsedMs = now;
         recentScrollTimestamps.addLast(now);
-        while (!recentScrollTimestamps.isEmpty() && now - recentScrollTimestamps.peekFirst() > 30_000L) {
+        while (!recentScrollTimestamps.isEmpty() && now - recentScrollTimestamps.peekFirst() > 120_000L) {
             recentScrollTimestamps.removeFirst();
         }
 
@@ -1426,14 +1553,20 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             mainHandler.post(() -> FloatingOverlayService.showMicroBubble(
                     getApplicationContext(), (dailyLimit - total) + " Reels left in today's budget"));
         } else if (total == dailyLimit && dailyLimit > 0) {
-            // Swipe-boundary priming: warn "Last one" instead of slamming shield mid-clip!
+            // Swipe-boundary priming + 3-minute looping final-clip failsafe (§4.3)
             com.scrollbuddy.app.utils.HapticHelper.vibrateLowTick(this, prefsHelper, 0.7f);
-            mainHandler.post(() -> FloatingOverlayService.showMicroBubble(
-                    getApplicationContext(), total + "/" + dailyLimit + " — Last one!"));
+            mainHandler.post(() -> {
+                FloatingOverlayService.showMicroBubble(
+                        getApplicationContext(), total + "/" + dailyLimit + " — Last one!");
+                mainHandler.removeCallbacks(finalClipFailsafeRunnable);
+                mainHandler.postDelayed(finalClipFailsafeRunnable,
+                        com.scrollbuddy.app.utils.MindfulLogic.FINAL_CLIP_LOOP_FAILSAFE_MS);
+            });
         } else if (com.scrollbuddy.app.utils.MindfulLogic.isFastSwipeBurst(
                 new java.util.ArrayList<>(recentScrollTimestamps), now)
-                && now - lastRapidNudgeTime > 25_000L) {
+                && now - lastRapidNudgeTime > com.scrollbuddy.app.utils.MindfulLogic.BURST_NUDGE_SUPPRESSION_MS) {
             lastRapidNudgeTime = now;
+            prefsHelper.recordBurstActiveNow(System.currentTimeMillis());
             com.scrollbuddy.app.utils.HapticHelper.vibrateLowTick(this, prefsHelper, 0.6f);
             mainHandler.post(() -> FloatingOverlayService.showMicroBubble(
                     getApplicationContext(), "Fast-forwarding clips — anything worth watching?"));
@@ -1603,6 +1736,7 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        activeInstance = null;
         super.onDestroy();
         isTargetAppForeground = false;
         isShieldCurrentlyShown = false;

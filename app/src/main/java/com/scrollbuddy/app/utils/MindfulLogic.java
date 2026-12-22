@@ -94,7 +94,14 @@ public final class MindfulLogic {
     public static final long SNOOZE_1_FAILSAFE_MS = 3 * 60_000L;
     public static final long SNOOZE_2_FAILSAFE_MS = 2 * 60_000L;
     public static final long SNOOZE_COOLDOWN_WALL_MS = 15 * 60_000L;
-    public static final long RAPID_REENTRY_WINDOW_MS = 180_000L; // 3 minutes
+    public static final long RAPID_REENTRY_WINDOW_MS = 240_000L; // 4 minutes rapid re-open window
+    public static final long HONEST_EXIT_WINDOW_MS = 180_000L;   // 3 minutes honest exit credit
+    public static final long BURST_NUDGE_SUPPRESSION_MS = 60_000L;
+    public static final long REPEATED_VISIT_WINDOW_MS = 15 * 60_000L;
+    public static final int REPEATED_VISIT_THRESHOLD = 3;
+    public static final long WATCH_DWELL_THRESHOLD_MS = 1_500L;
+    public static final long FINAL_CLIP_LOOP_FAILSAFE_MS = 3 * 60_000L;
+    public static final int DEFAULT_PRE_ENTRY_DELAY_SECONDS = 30;
     public static final int MAX_WEEKLY_SPECIFIC_REEL_PASSES = 2;
     public static final int ENERGY_SNOOZE_COST = 35;
     public static final int ENERGY_BREAK_RECOVERY = 20;
@@ -107,20 +114,60 @@ public final class MindfulLogic {
         return d.toString();
     }
 
-    /** Late-night vulnerability window (11:00 PM – 6:00 AM). */
+    /** Late-night vulnerability window (default 23:00–06:00). */
     public static boolean isLateNightWindow(int hourOfDay) {
-        return hourOfDay >= 23 || hourOfDay < 6;
+        return isHourInWindow(hourOfDay, 23, 6);
     }
 
-    /** Stage 0 Explainable Pre-Entry Card fires ONLY on rapid <3m bounce or late-night hours. */
-    public static boolean shouldShowPreEntryCard(boolean isLateNight, long msSinceLastExit) {
+    /** Configurable hour-window check supporting windows that cross midnight (e.g. 23 -> 6). */
+    public static boolean isHourInWindow(int hourOfDay, int startHour, int endHour) {
+        int h = ((hourOfDay % 24) + 24) % 24;
+        int s = ((startHour % 24) + 24) % 24;
+        int e = ((endHour % 24) + 24) % 24;
+        if (s == e) return false;
+        return s < e ? (h >= s && h < e) : (h >= s || h < e);
+    }
+
+    /**
+     * Stable identifier for a night window (e.g., 23:00–06:00) so crossing 05:00 does NOT
+     * grant a second night snooze during the same overnight window.
+     */
+    public static String nightWindowKey(java.time.LocalDateTime now, int startHour, int endHour) {
+        if (now == null) return LocalDate.now().toString();
+        int h = now.getHour();
+        LocalDate d = now.toLocalDate();
+        if (startHour > endHour && h < endHour) {
+            d = d.minusDays(1);
+        }
+        return d.toString() + "_" + startHour + "_" + endHour;
+    }
+
+    /** Stage 0 Explainable Pre-Entry Card fires on rapid <4m bounce, >=3 visits/15m, or night window. */
+    public static boolean shouldShowPreEntryCard(boolean isLateNight, long msSinceLastExit, int visitsIn15Min) {
         if (isLateNight) return true;
+        if (visitsIn15Min >= REPEATED_VISIT_THRESHOLD) return true;
         return msSinceLastExit >= 0L && msSinceLastExit < RAPID_REENTRY_WINDOW_MS;
+    }
+
+    /** Backward-compatible 2-arg overload for Stage 0 Pre-Entry Card. */
+    public static boolean shouldShowPreEntryCard(boolean isLateNight, long msSinceLastExit) {
+        return shouldShowPreEntryCard(isLateNight, msSinceLastExit, 0);
+    }
+
+    /** First snooze hold duration: 12s if a daytime binge burst is active, otherwise 10s. */
+    public static long firstSnoozeHoldDurationMs(boolean daytimeBurstActive) {
+        return daytimeBurstActive ? 12_000L : 10_000L;
+    }
+
+    /** Clamps configurable Pre-Entry pause duration to [5, 120] seconds (default 30s). */
+    public static int clampPreEntryDelaySeconds(int seconds) {
+        if (seconds <= 0) return DEFAULT_PRE_ENTRY_DELAY_SECONDS;
+        return Math.max(5, Math.min(120, seconds));
     }
 
     /** Honest Mindful Exit credit: only credited if user stays away >= 3 minutes. */
     public static boolean isHonestMindfulExit(long exitMs, long reEntryMs) {
-        return exitMs > 0L && reEntryMs >= exitMs && (reEntryMs - exitMs) >= RAPID_REENTRY_WINDOW_MS;
+        return exitMs > 0L && reEntryMs >= exitMs && (reEntryMs - exitMs) >= HONEST_EXIT_WINDOW_MS;
     }
 
     /** Escalating Weak-ILM cooldown wall: 15m (1st) -> 30m (2nd) -> 60m (3rd+ breach today). */
@@ -132,21 +179,30 @@ public final class MindfulLogic {
 
     /**
      * Detects restless boredom-switching (Stage 1 Velocity Binge):
-     * >= 5 swipes within 30s where consecutive swipe gaps average < 4s.
+     * - Burst A: >= 5 swipes within 30s where consecutive gaps are < 4s
+     * - Burst B: >= 10 transitions within 2 minutes (120s)
      */
     public static boolean isFastSwipeBurst(List<Long> timestamps, long nowMs) {
         if (timestamps == null || timestamps.size() < 5) return false;
         int fastCount = 0;
+        int twoMinCount = 0;
         long prev = -1L;
         for (Long ts : timestamps) {
-            if (ts == null || nowMs - ts > 30_000L) continue;
-            if (prev < 0L || (ts - prev) < 4_000L) {
-                fastCount++;
-            } else {
-                fastCount = 1;
+            if (ts == null || ts > nowMs) continue;
+            long age = nowMs - ts;
+            if (age <= 120_000L) {
+                twoMinCount++;
+                if (twoMinCount >= 10) return true;
             }
-            prev = ts;
-            if (fastCount >= 5) return true;
+            if (age <= 30_000L) {
+                if (prev < 0L || (ts - prev) < 4_000L) {
+                    fastCount++;
+                } else {
+                    fastCount = 1;
+                }
+                prev = ts;
+                if (fastCount >= 5) return true;
+            }
         }
         return false;
     }
@@ -392,6 +448,68 @@ public final class MindfulLogic {
         if (intensity <= 0) return 0.55f;
         if (intensity == 1) return 0.82f;
         return 1.0f;
+    }
+
+    /**
+     * Returns true when the AccessibilityService should send a show/hide update to
+     * FloatingOverlayService — including when the overlay service restarted or got out of sync.
+     */
+    public static boolean shouldResendPillVisibility(
+            boolean localCachedVisible,
+            boolean serviceActuallyVisible,
+            boolean desiredVisible
+    ) {
+        return localCachedVisible != desiredVisible || serviceActuallyVisible != desiredVisible;
+    }
+
+    /**
+     * Filters YouTube Shorts node text / contentDescription to keep stable per-Short
+     * identity strings (creator @handle, "Subscribe to ...", Short title, audio label)
+     * while rejecting generic buttons, tab labels, and live counters.
+     */
+    public static boolean isStableYoutubeShortIdentityText(String text) {
+        if (text == null) return false;
+        String trimmed = text.trim();
+        if (trimmed.length() < 3) return false;
+        String lower = trimmed.toLowerCase(java.util.Locale.US);
+
+        if (lower.equals("shorts") || lower.equals("subscribe") || lower.equals("subscribed")
+                || lower.equals("unsubscribe") || lower.equals("like") || lower.equals("dislike")
+                || lower.equals("comment") || lower.equals("comments") || lower.equals("share")
+                || lower.equals("remix") || lower.equals("home") || lower.equals("subscriptions")
+                || lower.equals("you") || lower.equals("library") || lower.equals("search")
+                || lower.equals("live") || lower.equals("create") || lower.equals("pause")
+                || lower.equals("play") || lower.equals("mute") || lower.equals("unmute")
+                || lower.equals("more") || lower.equals("more actions") || lower.equals("close")
+                || lower.equals("back") || lower.equals("captions") || lower.equals("save")) {
+            return false;
+        }
+        if (lower.startsWith("like this video") || lower.startsWith("dislike this video")
+                || lower.startsWith("share this") || lower.startsWith("remix this")
+                || lower.startsWith("more actions") || lower.startsWith("pause video")
+                || lower.startsWith("play video") || lower.startsWith("turn on captions")
+                || lower.startsWith("turn off captions") || lower.startsWith("add a comment")
+                || lower.startsWith("open description")
+                || (lower.startsWith("view ") && lower.contains("comment"))
+                || lower.endsWith(" likes") || lower.endsWith(" comments")
+                || lower.endsWith(" views")) {
+            return false;
+        }
+
+        // Skip purely numeric / compact counters like "12K", "4.2M", "345", "0:15"
+        boolean hasLetter = false;
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (Character.isLetter(c)) {
+                if (i == trimmed.length() - 1
+                        && (c == 'K' || c == 'k' || c == 'M' || c == 'm' || c == 'B' || c == 'b')) {
+                    continue;
+                }
+                hasLetter = true;
+                break;
+            }
+        }
+        return hasLetter;
     }
 
     private static Map<String, Integer> totals(List<DailyCount> days) {

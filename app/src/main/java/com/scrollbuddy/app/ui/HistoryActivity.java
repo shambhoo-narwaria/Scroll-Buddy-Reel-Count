@@ -80,9 +80,17 @@ public class HistoryActivity extends AppCompatActivity {
         for (DailyCount day : safeList) {
             if (best == null || day.getTotalCount() < best.getTotalCount()) best = day;
         }
+        int shown = prefsHelper.getInterventionsShown();
+        int sustained = prefsHelper.getHonestMindfulExits();
+        int watchedToday = prefsHelper.getWatchedClipsToday(AppDatabase.getTodayDateString());
+        String efficacy = shown > 0
+                ? String.format(Locale.getDefault(), "\nExits %d/%d (%d%%) · Watched≥1.5s today: %d",
+                        sustained, shown, Math.min(100, Math.round(sustained * 100f / shown)), watchedToday)
+                : (watchedToday > 0 ? "\nWatched≥1.5s today: " + watchedToday : "");
         binding.tvInsights.setText(String.format(Locale.getDefault(),
-                "Daily average\n7d %.1f · 14d %.1f · 30d %.1f\n%s", week, fortnight, month,
-                prior == 0 ? "No prior-week baseline" : String.format(Locale.getDefault(), "%+.0f%% vs prior week", (week-prior)*100/prior)));
+                "Daily average\n7d %.1f · 14d %.1f · 30d %.1f\n%s%s", week, fortnight, month,
+                prior == 0 ? "No prior-week baseline" : String.format(Locale.getDefault(), "%+.0f%% vs prior week", (week-prior)*100/prior),
+                efficacy));
         binding.tvKpiBest.setText("Best recorded day\n" + (best == null ? "—" : best.date));
         int peak = prefsHelper.getPeakScrollHour();
         binding.tvKpiPeak.setText("Peak hour\n" + (peak < 0 ? "—" : formatHour(peak)));

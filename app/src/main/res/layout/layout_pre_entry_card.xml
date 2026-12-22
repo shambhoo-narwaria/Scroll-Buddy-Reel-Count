@@ -85,7 +85,7 @@
             android:focusable="true"
             android:paddingHorizontal="18dp"
             android:paddingVertical="8dp"
-            android:text="Entering intentionally (3s)"
+            android:text="Wait 30s before watching..."
             android:textColor="#94A3B8"
             android:textSize="12.5sp"
             android:textStyle="bold" />
