@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingBottom="8dp">
+    <com.google.android.material.chip.ChipGroup android:id="@+id/explorer_modes"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        app:singleSelection="true" app:selectionRequired="true">
+        <com.google.android.material.chip.Chip android:id="@+id/explorer_skyline" style="@style/Widget.Material3.Chip.Filter"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Skyline" />
+        <com.google.android.material.chip.Chip android:id="@+id/explorer_hours" style="@style/Widget.Material3.Chip.Filter"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Hours" />
+        <com.google.android.material.chip.Chip android:id="@+id/explorer_split" style="@style/Widget.Material3.Chip.Filter"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="App split" />
+    </com.google.android.material.chip.ChipGroup>
+    <com.google.android.material.chip.ChipGroup android:id="@+id/explorer_ranges"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        app:singleSelection="true" app:selectionRequired="true">
+        <com.google.android.material.chip.Chip android:id="@+id/explorer_week" style="@style/Widget.Material3.Chip.Filter"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="7 days" />
+        <com.google.android.material.chip.Chip android:id="@+id/explorer_fortnight" style="@style/Widget.Material3.Chip.Filter"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="14 days" />
+        <com.google.android.material.chip.Chip android:id="@+id/explorer_month" style="@style/Widget.Material3.Chip.Filter"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="30 days" />
+    </com.google.android.material.chip.ChipGroup>
+    <TextView android:id="@+id/explorer_legend" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textSize="12sp" android:textColor="@color/md_theme_onSurfaceVariant" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <com.google.android.material.button.MaterialButton android:id="@+id/explorer_left" style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="↶" android:contentDescription="Rotate left" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/explorer_right" style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="↷" android:contentDescription="Rotate right" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/explorer_minus" style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="−" android:contentDescription="Zoom out" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/explorer_plus" style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="+" android:contentDescription="Zoom in" />
+    </LinearLayout>
+    <TextView android:id="@+id/explorer_detail" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:padding="10dp" android:background="@drawable/bg_kpi_tile_lavender" android:textSize="13sp"
+        android:textColor="@color/md_theme_onSurface" android:accessibilityLiveRegion="polite" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <com.google.android.material.button.MaterialButton android:id="@+id/explorer_previous" style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="Previous" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/explorer_next" style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="Next" />
+    </LinearLayout>
+</LinearLayout>

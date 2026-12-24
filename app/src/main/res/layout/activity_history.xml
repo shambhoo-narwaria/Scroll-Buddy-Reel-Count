@@ -180,11 +180,247 @@
                         android:background="@drawable/bg_hero_pill"
                         android:paddingHorizontal="10dp"
                         android:paddingVertical="4dp"
-                        android:text="Saved: 0 min"
+                        android:text="Today: 0 min tracked"
                         android:textColor="#D1FAE5"
                         android:textSize="11sp"
                         android:textStyle="bold" />
                 </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            app:cardBackgroundColor="@color/md_theme_surface"
+            app:cardCornerRadius="24dp"
+            app:strokeWidth="0dp">
+            <LinearLayout
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="18dp">
+                <TextView
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="Your scroll insights" android:textStyle="bold" android:textSize="18sp"
+                    android:textColor="@color/md_theme_onSurface" />
+                <TextView
+                    android:id="@+id/tv_insight_change"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:textSize="16sp" android:textStyle="bold"
+                    android:accessibilityLiveRegion="polite" android:textColor="@color/md_theme_onSurface" />
+                <TextView
+                    android:id="@+id/tv_insight_basis"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp" android:textSize="13sp"
+                    android:textColor="@color/md_theme_onSurfaceVariant" />
+                <LinearLayout
+                    android:id="@+id/layout_insight_comparison"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:orientation="vertical"
+                    android:visibility="gone" android:importantForAccessibility="noHideDescendants">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="Previous 7 days" android:textSize="12sp"
+                        android:textColor="@color/md_theme_onSurfaceVariant" />
+                    <ProgressBar android:id="@+id/bar_insight_prior" style="?android:attr/progressBarStyleHorizontal"
+                        android:layout_width="match_parent" android:layout_height="12dp"
+                        android:max="1000" android:progressTint="#8B5CF6" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp" android:text="Last 7 days" android:textSize="12sp"
+                        android:textColor="@color/md_theme_onSurfaceVariant" />
+                    <ProgressBar android:id="@+id/bar_insight_recent" style="?android:attr/progressBarStyleHorizontal"
+                        android:layout_width="match_parent" android:layout_height="12dp"
+                        android:max="1000" android:progressTint="#27A98A" />
+                </LinearLayout>
+                <TextView
+                    android:id="@+id/tv_insight_today"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp" android:textSize="14sp" android:textStyle="bold"
+                    android:textColor="@color/md_theme_onSurface" />
+                <ProgressBar
+                    android:id="@+id/bar_insight_today" style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent" android:layout_height="12dp"
+                    android:max="1000" android:progressTint="#27A98A"
+                    android:importantForAccessibility="no" />
+                <TextView
+                    android:id="@+id/tv_insight_action"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp" android:padding="12dp"
+                    android:background="@drawable/bg_kpi_tile_mint" android:textSize="14sp"
+                    android:textColor="@color/md_theme_onSurface" />
+                <TextView
+                    android:id="@+id/tv_insight_timing"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp" android:textSize="13sp"
+                    android:textColor="@color/md_theme_onSurfaceVariant" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_insight_goal"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:visibility="gone"
+                    android:text="Set daily limit" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_insight_method"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="How is this calculated?" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <include android:id="@+id/history_patterns" layout="@layout/history_patterns_card" />
+
+        <!-- Interactive 3D Analytics Explorer Card (100% offline native Canvas 3D) -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            app:cardBackgroundColor="@color/md_theme_surface"
+            app:cardCornerRadius="28dp"
+            app:cardElevation="3dp"
+            app:strokeWidth="0dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Interactive 3D Explorer"
+                        android:textColor="@color/md_theme_onSurface"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_expand_3d_view"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content" android:layout_height="48dp"
+                        android:text="Expand" android:contentDescription="Expand 3D explorer" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_reset_3d_view"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="10dp"
+                        android:text="Reset 3D"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Daily range · shared with scroll trends" android:textSize="12sp" android:textColor="@color/md_theme_onSurfaceVariant" />
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/chart_range"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:singleSelection="true"
+                    app:selectionRequired="true">
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/range_week" style="@style/Widget.Material3.Chip.Filter"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:checked="true" android:text="7D" />
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/range_fortnight" style="@style/Widget.Material3.Chip.Filter"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="14D" />
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/range_month" style="@style/Widget.Material3.Chip.Filter"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="30D" />
+                </com.google.android.material.chip.ChipGroup>
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/chart_3d_mode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/mode_3d_skyline"
+                        style="@style/Widget.Material3.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="Skyline" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/mode_3d_hour_city"
+                        style="@style/Widget.Material3.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Hour City" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/mode_3d_app_split"
+                        style="@style/Widget.Material3.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="IG vs YT" />
+                </com.google.android.material.chip.ChipGroup>
+
+                <com.scrollbuddy.app.ui.Interactive3DHistoryChartView
+                    android:id="@+id/history_3d_chart"
+                    android:layout_width="match_parent"
+                    android:layout_height="360dp"
+                    android:contentDescription="Interactive 3D scroll chart. Use the controls below to rotate and zoom."
+                    android:layout_marginTop="4dp" />
+
+                <TextView
+                    android:id="@+id/tv_3d_legend"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Pink · Instagram   Red · YouTube   Dashed · Daily limit"
+                    android:textColor="@color/md_theme_onSurfaceVariant"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_rotate_left"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1"
+                        android:contentDescription="Rotate chart left" android:text="↶" android:textSize="20sp" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_rotate_right"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1"
+                        android:contentDescription="Rotate chart right" android:text="↷" android:textSize="20sp" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_zoom_out"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1"
+                        android:contentDescription="Zoom chart out" android:text="−" android:textSize="20sp" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_zoom_in"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1"
+                        android:contentDescription="Zoom chart in" android:text="+" android:textSize="20sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tv_3d_detail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_kpi_tile_lavender"
+                    android:padding="10dp"
+                    android:text="Drag to rotate · Pinch to zoom · Double-tap to reset · Tap any 3D tower"
+                    android:accessibilityLiveRegion="polite"
+                    android:textColor="@color/md_theme_onSurface"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -212,25 +448,7 @@
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
-                <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/chart_range"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:singleSelection="true"
-                    app:selectionRequired="true">
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/range_week" style="@style/Widget.Material3.Chip.Filter"
-                        android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:checked="true" android:text="7D" />
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/range_fortnight" style="@style/Widget.Material3.Chip.Filter"
-                        android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="14D" />
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/range_month" style="@style/Widget.Material3.Chip.Filter"
-                        android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="30D" />
-                </com.google.android.material.chip.ChipGroup>
+
                 <HorizontalScrollView
                     android:id="@+id/chart_scroll"
                     android:layout_width="match_parent"
@@ -282,6 +500,116 @@
                         android:layout_marginStart="6dp" android:padding="12dp"
                         android:background="@drawable/bg_kpi_tile_lavender"
                         android:textColor="@color/md_theme_onSurface" android:textSize="12.5sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- 24-Hour Scroll Rhythm Wave Card -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            app:cardBackgroundColor="@color/md_theme_surface"
+            app:cardCornerRadius="28dp"
+            app:cardElevation="2dp"
+            app:strokeWidth="0dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="24-Hour Scroll Rhythm"
+                    android:textColor="@color/md_theme_onSurface"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_hourly_detail"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Red shading marks night window · Tap curve to inspect an hour"
+                    android:textColor="@color/md_theme_onSurfaceVariant"
+                    android:textSize="11.5sp" />
+
+                <com.scrollbuddy.app.ui.HourlyWaveChartView
+                    android:id="@+id/hourly_wave_chart"
+                    android:layout_width="match_parent"
+                    android:layout_height="155dp"
+                    android:layout_marginTop="6dp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Platform Split Donut + Trigger Reasons + Habit Efficacy Card -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            app:cardBackgroundColor="@color/md_theme_surface"
+            app:cardCornerRadius="28dp"
+            app:cardElevation="2dp"
+            app:strokeWidth="0dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="16dp">
+
+                <com.scrollbuddy.app.ui.PlatformDonutView
+                    android:id="@+id/platform_donut_chart"
+                    android:layout_width="112dp"
+                    android:layout_height="112dp" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="App Split &amp; Triggers"
+                        android:textColor="@color/md_theme_onSurface"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_donut_breakdown"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="IG 0% · YT 0%"
+                        android:textColor="@color/md_theme_onSurfaceVariant"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_trigger_breakdown"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="No snooze triggers logged yet"
+                        android:textColor="@color/md_theme_onSurfaceVariant"
+                        android:textSize="11.5sp" />
+
+                    <TextView
+                        android:id="@+id/tv_efficacy_summary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Breaks completed: 0 · Challenges: 0/0"
+                        android:textColor="@color/status_green"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

@@ -31,6 +31,7 @@ import com.scrollbuddy.app.R;
 import com.scrollbuddy.app.data.AppDatabase;
 import com.scrollbuddy.app.data.DailyCount;
 import com.scrollbuddy.app.ui.CuteBotView;
+import com.scrollbuddy.app.ui.ParachuteBotView;
 import com.scrollbuddy.app.ui.MainActivity;
 import com.scrollbuddy.app.utils.PermissionHelper;
 import com.scrollbuddy.app.utils.PrefsHelper;
@@ -46,6 +47,7 @@ public class FloatingOverlayService extends Service {
     public static final String ACTION_SHOW_LIMIT_SHIELD = "com.scrollbuddy.app.action.SHOW_LIMIT_SHIELD";
     public static final String ACTION_HIDE_LIMIT_SHIELD = "com.scrollbuddy.app.action.HIDE_LIMIT_SHIELD";
     public static final String ACTION_SHOW_MICRO_BUBBLE = "com.scrollbuddy.app.action.SHOW_MICRO_BUBBLE";
+    public static final String ACTION_BURST_INTERRUPT = "com.scrollbuddy.app.action.BURST_INTERRUPT";
     public static final String ACTION_REFRESH_STYLE = "com.scrollbuddy.app.action.REFRESH_STYLE";
     private static final String ACTION_SHORT_SESSION = "com.scrollbuddy.app.action.SHORT_SESSION";
     private static final String EXTRA_SESSION = "session_active";
@@ -131,6 +133,7 @@ public class FloatingOverlayService extends Service {
     private long snoozeStartedAtMs = 0L;
     private final java.util.Random roamRandom = new java.util.Random();
     private ValueAnimator roamMoveAnimator;
+    private ValueAnimator parachuteAnimator;
     private ValueAnimator roamPuffAnimator;
     private int roamBaseSizeDp = 72;
     private int routinesSinceReturn = 0;
@@ -138,7 +141,6 @@ public class FloatingOverlayService extends Service {
     private boolean catchHold = false;
     private final Runnable chainRunnable = this::runChainedRoutine;
     private final Runnable roamCatchTimeoutRunnable = this::forceReturnBotToIsland;
-    private ValueAnimator islandGlideAnimator;
     private final Runnable roamScheduler = this::maybeStartRoamingRoutine;
     private final Runnable breakTicker = new Runnable() {
         @Override public void run() {
@@ -154,8 +156,8 @@ public class FloatingOverlayService extends Service {
             prefsHelper.settleMindfulBreak(now);
             boolean snoozeOn = prefsHelper.isSnoozeActive();
             int reelsLeft = snoozeOn ? prefsHelper.getSnoozeReelsRemaining() : 0;
-            if (reelsLeft > 0) {
-                limitChipText.setText(reelsLeft + " left");
+            if (snoozeOn) {
+                limitChipText.setText(reelsLeft == 1 ? "Last clip · 1 left" : reelsLeft + " clips left");
                 limitChipText.setTextColor(0xFFFCD34D);
                 mainHandler.postDelayed(this, 1000L);
                 return;
@@ -187,12 +189,28 @@ public class FloatingOverlayService extends Service {
     private WindowManager.LayoutParams shieldParams;
     private CuteBotView shieldBotView;
     private View shieldRing;
+    private com.scrollbuddy.app.ui.SighProgressRingView sighProgressRing;
+    private TextView sighTimerLabel;
+    private View exitAfterHoldBtn;
     private ValueAnimator breathingAnimator;
     private ValueAnimator holdUnlockAnimator;
     private ValueAnimator emergencyHoldAnimator;
     private Runnable shieldBreakTicker;
-    private Runnable shieldSnoozeRevealRunnable;
+    private Runnable shieldCooldownTicker;
+    private boolean strictBreathCompleted;
+    private final Runnable resetDizzyRunnable = this::resetDizzyExpression;
     private boolean shieldInCooldownWall = false;
+    private boolean lastWasPillShown = false;
+
+    private void resetDizzyExpression() {
+        if (cuteBotView != null && prefsHelper != null) {
+            int limit = Math.max(1, prefsHelper.getDailyLimit());
+            int total = Math.max(0, lastIgCount) + Math.max(0, lastYtCount);
+            float ratio = (float) total / limit;
+            cuteBotView.setExpression(com.scrollbuddy.app.utils.MindfulLogic.selectContextExpression(
+                    ratio, false, java.time.LocalTime.now().getHour(), 0));
+        }
+    }
     private String pendingSnoozeLabel = "Unlock a few more reels";
 
     // Stage 0 Pre-Entry Card & Localized Sensory Dampening Veil
@@ -266,15 +284,19 @@ public class FloatingOverlayService extends Service {
             int limit = Math.max(1, prefsHelper.getDailyLimit());
             int total = ig + yt;
             float ratio = (float) total / limit;
+            int snoozeLeftNow = prefsHelper.isSnoozeActive() ? prefsHelper.getSnoozeReelsRemaining() : 0;
             cuteBotView.setBotStyle(prefsHelper.getBotStyle());
             cuteBotView.setAccessory(prefsHelper.getBotAccessory());
+            cuteBotView.setNightCapAuto(prefsHelper.isInNightWindowNow());
+            cuteBotView.setFinalReelFlag(total == limit || snoozeLeftNow == 1);
             cuteBotView.setLimitProgress(ratio);
             updatePillAccent(ratio);
             if (limitChipText != null) {
                 long nowMs = System.currentTimeMillis();
-                int reelsLeft = prefsHelper.isSnoozeActive() ? prefsHelper.getSnoozeReelsRemaining() : 0;
-                if (reelsLeft > 0) {
-                    limitChipText.setText(reelsLeft + " left");
+                boolean snoozeActive = prefsHelper.isSnoozeActive();
+                int reelsLeft = snoozeActive ? prefsHelper.getSnoozeReelsRemaining() : 0;
+                if (snoozeActive) {
+                    limitChipText.setText(reelsLeft == 1 ? "Last clip · 1 left" : reelsLeft + " clips left");
                     limitChipText.setTextColor(0xFFFCD34D);
                 } else if (prefsHelper.getMindfulBreakEnd() <= nowMs && prefsHelper.getLimitShieldSnoozeUntil() <= nowMs) {
                     limitChipText.setText(total + "/" + limit);
@@ -391,6 +413,21 @@ public class FloatingOverlayService extends Service {
         sendAction(context, ACTION_HIDE_LIMIT_SHIELD);
     }
 
+    /** Stage 1 non-blocking velocity burst cue: 3s Dizzy CuteBot + wobble + bubble. */
+    public static void triggerBurstInterrupt(Context context, String message) {
+        PrefsHelper prefs = new PrefsHelper(context);
+        if (!prefs.isFloatingOverlayEnabled() || !PermissionHelper.canDrawOverlays(context)) {
+            return;
+        }
+        Intent intent = new Intent(context, FloatingOverlayService.class);
+        intent.setAction(ACTION_BURST_INTERRUPT);
+        intent.putExtra(EXTRA_BUBBLE_TEXT, message);
+        try {
+            context.startService(intent);
+        } catch (IllegalStateException | SecurityException ignored) {
+        }
+    }
+
     private static void sendAction(Context context, String action) {
         Intent intent = new Intent(context, FloatingOverlayService.class);
         intent.setAction(action);
@@ -476,6 +513,20 @@ public class FloatingOverlayService extends Service {
                 roamingBotView.setAccessory(prefsHelper.getBotAccessory());
             }
             return START_STICKY;
+        } else if (ACTION_BURST_INTERRUPT.equals(action)) {
+            String msg = intent != null ? intent.getStringExtra(EXTRA_BUBBLE_TEXT) : null;
+            if (isTargetAppActive) {
+                if (cuteBotView != null) {
+                    cuteBotView.setExpression(com.scrollbuddy.app.utils.MindfulLogic.EXPR_DIZZY);
+                    cuteBotView.reactToScroll();
+                    mainHandler.removeCallbacks(resetDizzyRunnable);
+                    mainHandler.postDelayed(resetDizzyRunnable, 3000L);
+                }
+                if (msg != null && !msg.isEmpty()) {
+                    displayMicroBubble(msg, 3000L);
+                }
+            }
+            return START_STICKY;
         } else if (ACTION_SHOW_MICRO_BUBBLE.equals(action)) {
             String msg = intent != null ? intent.getStringExtra(EXTRA_BUBBLE_TEXT) : null;
             if (msg != null && !msg.isEmpty() && isTargetAppActive) {
@@ -518,6 +569,10 @@ public class FloatingOverlayService extends Service {
     }
 
     private void displayMicroBubble(String message) {
+        displayMicroBubble(message, 2600L);
+    }
+
+    private void displayMicroBubble(String message, long durationMs) {
         if (microBubbleText == null || overlayView == null || overlayView.getVisibility() != View.VISIBLE) {
             return;
         }
@@ -527,7 +582,7 @@ public class FloatingOverlayService extends Service {
         microBubbleText.setAlpha(0f);
         microBubbleText.setVisibility(View.VISIBLE);
         microBubbleText.animate().alpha(1f).setDuration(180L).start();
-        mainHandler.postDelayed(hideBubbleRunnable, 2600L);
+        mainHandler.postDelayed(hideBubbleRunnable, Math.max(1200L, durationMs));
     }
 
     // ==================== Roaming "Focus-Breaker" CuteBot Engine ====================
@@ -602,7 +657,7 @@ public class FloatingOverlayService extends Service {
 
         routinesSinceReturn = 0;
         catchHold = false;
-        lastRoamRoutine = com.scrollbuddy.app.utils.MindfulLogic.pickRandomRoamRoutine(lastRoamRoutine, roamRandom);
+        lastRoamRoutine = pickRoamRoutineWithFlight();
         prepareRoamSize();
         switch (lastRoamRoutine) {
             case 0:
@@ -615,7 +670,7 @@ public class FloatingOverlayService extends Service {
                 runCenterHopRoutine();
                 break;
             case 3:
-                runIslandGlideRoutine();
+                runParachuteGlideRoutine();
                 break;
             case 4:
                 runPuffAlmostBurstRoutine();
@@ -625,6 +680,9 @@ public class FloatingOverlayService extends Service {
                 break;
             case 6:
                 runWaveSignRoutine();
+                break;
+            case 8:
+                runParachuteGlideRoutine();
                 break;
             default:
                 runCornerSneakPeekRoutine();
@@ -656,6 +714,7 @@ public class FloatingOverlayService extends Service {
 
         roamingBotView.setOnClickListener(v -> {
             if (!isRoamingActive) return;
+            foldParachuteImmediately();
             com.scrollbuddy.app.utils.HapticHelper.vibrateCatchTap(this, prefsHelper);
             roamingBotView.reactToTap();
             roamingBotView.setWalkingMode(false, 0f);
@@ -814,7 +873,7 @@ public class FloatingOverlayService extends Service {
         roamingView.setScaleX(0.55f);
         roamingView.setScaleY(0.55f);
         try {
-            windowManager.updateViewLayout(roamingView, roamingParams);
+            updateRoamingWindowPosition();
         } catch (IllegalArgumentException ignored) {
         }
         roamingBotView.resumeAnimations();
@@ -829,6 +888,16 @@ public class FloatingOverlayService extends Service {
             Runnable onEnd
     ) {
         if (!isRoamingActive || roamingView == null || roamingParams == null || windowManager == null) return;
+        // Every translation starts with a deployed canopy, including the trip home.
+        if (roamingBotView instanceof ParachuteBotView) {
+            ParachuteBotView pilot = (ParachuteBotView) roamingBotView;
+            if (pilot.getFlightDeployment() < 0.99f) {
+                expandParachuteBounds();
+                animateParachute(1f, 360L, () -> animateRoamingPath(
+                        fromX, fromY, toX, toY, arcHeightPx, durationMs, onEnd));
+                return;
+            }
+        }
         if (roamMoveAnimator != null) roamMoveAnimator.cancel();
 
         roamMoveAnimator = ValueAnimator.ofFloat(0f, 1f);
@@ -840,13 +909,21 @@ public class FloatingOverlayService extends Service {
                 return;
             }
             float t = (float) anim.getAnimatedValue();
+            if (roamingBotView instanceof ParachuteBotView) {
+                ParachuteBotView pilot = (ParachuteBotView) roamingBotView;
+                if (pilot.getFlightDeployment() > 0f) {
+                    float wind = (float) Math.sin(t * Math.PI * 3) * .35f;
+                    float bank = Integer.compare(toX, fromX) * .55f * (float) Math.sin(t * Math.PI);
+                    pilot.setFlightState(pilot.getFlightDeployment(), wind + bank);
+                }
+            }
             int curX = Math.round(fromX + (toX - fromX) * t);
             int linearY = Math.round(fromY + (toY - fromY) * t);
             int arcOffset = Math.round((float) (Math.sin(t * Math.PI) * arcHeightPx));
             roamingParams.x = curX;
             roamingParams.y = linearY - arcOffset;
             try {
-                windowManager.updateViewLayout(roamingView, roamingParams);
+                updateRoamingWindowPosition();
             } catch (IllegalArgumentException ignored) {
             }
         });
@@ -967,87 +1044,99 @@ public class FloatingOverlayService extends Service {
         });
     }
 
-    private void setIslandGlideHighlight(boolean active) {
-        if (overlayView == null) return;
-        View pill = overlayView.findViewById(R.id.overlay_pill);
-        if (pill == null || !(pill.getBackground() instanceof android.graphics.drawable.GradientDrawable)) return;
-        android.graphics.drawable.GradientDrawable bg =
-                (android.graphics.drawable.GradientDrawable) pill.getBackground().mutate();
-        float d = getResources().getDisplayMetrics().density;
-        if (active) {
-            bg.setStroke(Math.max(2, Math.round(2f * d)), 0xFFF43F5E);
-        } else {
-            bg.setStroke(Math.max(1, Math.round(d)), accentColor);
-        }
-    }
-
-    /** Routine 3: Smoothly glide the Dynamic Island itself left <-> right with hard haptics. */
-    private void runIslandGlideRoutine() {
-        if (overlayView == null || layoutParams == null || windowManager == null || !isOverlayAdded) {
-            scheduleNextRoamCheck(currentRoamIntervalMs());
-            return;
-        }
-        isRoamingActive = true;
+    /** Deploy a canopy, glide across the screen in three turns, then fold it for the return. */
+    /** A longer flight across the screen. Coordinates describe the bot's square body. */
+    private void runParachuteGlideRoutine() {
+        if (!ensureRoamingOverlayAdded()) return;
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        int width = overlayView.getWidth() > 0 ? overlayView.getWidth() : Math.round(180 * dm.density);
-        int maxX = Math.max(0, dm.widthPixels - width);
-        int originX = layoutParams.x;
-        int leftX = Math.max(0, Math.round(14 * dm.density));
-        int rightX = Math.max(leftX, maxX - Math.round(14 * dm.density));
-
-        displayMicroBubble("Hey! Time for a real-world break ✨");
-        setIslandGlideHighlight(true);
-        if (cuteBotView != null) cuteBotView.setWalkingMode(true, -1f);
-        com.scrollbuddy.app.utils.HapticHelper.vibrateIslandGlideHard(this, prefsHelper);
-
-        final boolean[] pulsedLeft = {false};
-        final boolean[] pulsedRight = {false};
-
-        if (islandGlideAnimator != null) islandGlideAnimator.cancel();
-        islandGlideAnimator = ValueAnimator.ofInt(originX, leftX, rightX, originX);
-        islandGlideAnimator.setDuration(3200L);
-        islandGlideAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
-        islandGlideAnimator.addUpdateListener(anim -> {
-            if (!isRoamingActive || !isOverlayAdded || overlayView == null) {
-                anim.cancel();
-                return;
-            }
-            float f = anim.getAnimatedFraction();
-            if (!pulsedLeft[0] && f >= 0.32f) {
-                pulsedLeft[0] = true;
-                if (cuteBotView != null) cuteBotView.setWalkingMode(true, 1f);
-                com.scrollbuddy.app.utils.HapticHelper.vibrateIslandGlideHard(this, prefsHelper);
-            } else if (!pulsedRight[0] && f >= 0.66f) {
-                pulsedRight[0] = true;
-                if (cuteBotView != null) cuteBotView.setWalkingMode(true, -1f);
-                com.scrollbuddy.app.utils.HapticHelper.vibrateIslandGlideHard(this, prefsHelper);
-            }
-            layoutParams.x = (int) anim.getAnimatedValue();
-            try {
-                windowManager.updateViewLayout(overlayView, layoutParams);
-            } catch (IllegalArgumentException ignored) {
-            }
-        });
-        islandGlideAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(android.animation.Animator animation) {
-                setIslandGlideHighlight(false);
-                if (cuteBotView != null) cuteBotView.setWalkingMode(false, 0f);
-                isRoamingActive = false;
-                scheduleNextRoamCheck(currentRoamIntervalMs());
-            }
-        });
-        islandGlideAnimator.start();
+        float d = dm.density;
+        popOutOfIsland(null);
+        if (!isRoamingActive || roamingParams == null) return;
+        roamingBotView.setWalkingMode(false, 0f);
+        roamingBotView.setPeekMode(false, true);
+        roamingBotView.setPuffTension(0f);
+        roamingBotView.setZoomiesSpin(false);
+        int body = roamBotBoxPx();
+        int top = getStatusBarHeightPx() + Math.round(20 * d) + Math.round(body * .68f);
+        int bottom = Math.max(top, dm.heightPixels - getBottomSafeMarginPx() - body);
+        int left = Math.round(12 * d);
+        int right = Math.max(left, dm.widthPixels - body - Math.round(20 * d));
+        int firstX = roamingParams.x < (left + right) / 2 ? right : left;
+        int secondX = firstX == right ? left : right;
+        int firstY = Math.max(top, Math.min(bottom, Math.round(dm.heightPixels * .30f)));
+        int secondY = Math.max(top, Math.min(bottom, Math.round(dm.heightPixels * .48f)));
+        int finalY = Math.max(top, Math.min(bottom, Math.round(dm.heightPixels * .63f)));
+        int centerX = (left + right) / 2;
+        animateRoamingPath(roamingParams.x, roamingParams.y, firstX, firstY, 8 * d, 1800L, () ->
+                animateRoamingPath(firstX, firstY, secondX, secondY, 12 * d, 2400L, () ->
+                        animateRoamingPath(secondX, secondY, centerX, finalY, 8 * d, 1500L, () ->
+                                mainHandler.postDelayed(this::returnBotToIsland, 900L))));
     }
 
+    /** Keep logical coordinates at the bot body while the canopy occupies space above it. */
+    private void updateRoamingWindowPosition() {
+        if (windowManager == null || roamingView == null || roamingParams == null) return;
+        WindowManager.LayoutParams window = new WindowManager.LayoutParams();
+        window.copyFrom(roamingParams);
+        android.view.ViewGroup.LayoutParams body = roamingBotView != null ? roamingBotView.getLayoutParams() : null;
+        if (body != null) window.y = Math.max(0, window.y - Math.max(0, body.height - body.width));
+        windowManager.updateViewLayout(roamingView, window);
+    }
+
+    private void expandParachuteBounds() {
+        if (roamingBotView == null) return;
+        android.view.ViewGroup.LayoutParams body = roamingBotView.getLayoutParams();
+        if (body == null || body.width <= 0) return;
+        body.height = body.width + Math.round(body.width * .68f);
+        roamingBotView.setLayoutParams(body);
+        try { updateRoamingWindowPosition(); } catch (IllegalArgumentException ignored) { }
+    }
+    private void animateParachute(float target, long duration, Runnable onEnd) {
+        if (!(roamingBotView instanceof ParachuteBotView)) return;
+        ParachuteBotView pilot = (ParachuteBotView) roamingBotView;
+        if (parachuteAnimator != null) {
+            parachuteAnimator.removeAllListeners();
+            parachuteAnimator.cancel();
+        }
+        parachuteAnimator = ValueAnimator.ofFloat(pilot.getFlightDeployment(), target);
+        parachuteAnimator.setDuration(duration);
+        parachuteAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+        parachuteAnimator.addUpdateListener(a -> pilot.setFlightState((float) a.getAnimatedValue(), 0f));
+        parachuteAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                parachuteAnimator = null;
+                if (isRoamingActive && !catchHold && onEnd != null) onEnd.run();
+            }
+        });
+        parachuteAnimator.start();
+    }
+
+    /** Restore square bounds when flight is interrupted or the overlay is removed. */
+    private void foldParachuteImmediately() {
+        if (parachuteAnimator != null) {
+            parachuteAnimator.removeAllListeners();
+            parachuteAnimator.cancel();
+            parachuteAnimator = null;
+        }
+        if (!(roamingBotView instanceof ParachuteBotView)) return;
+        ParachuteBotView pilot = (ParachuteBotView) roamingBotView;
+        pilot.setFlightState(0f, 0f);
+        android.view.ViewGroup.LayoutParams body = pilot.getLayoutParams();
+        if (body == null || body.height <= body.width) return;
+        body.height = body.width;
+        pilot.setLayoutParams(body);
+        try { updateRoamingWindowPosition(); } catch (IllegalArgumentException ignored) { }
+    }
     private void setRoamingBotSizeDp(int sizeDp) {
         if (roamingBotView == null) return;
         int sizePx = Math.round(sizeDp * getResources().getDisplayMetrics().density);
         android.view.ViewGroup.LayoutParams lp = roamingBotView.getLayoutParams();
         if (lp != null && (lp.width != sizePx || lp.height != sizePx)) {
+            boolean flying = lp.height > lp.width;
             lp.width = sizePx;
-            lp.height = sizePx;
+            lp.height = sizePx + (flying ? Math.round(sizePx * .68f) : 0);
             roamingBotView.setLayoutParams(lp);
+            try { updateRoamingWindowPosition(); } catch (IllegalArgumentException ignored) { }
         }
     }
 
@@ -1074,9 +1163,11 @@ public class FloatingOverlayService extends Service {
             int px = (int) anim.getAnimatedValue();
             android.view.ViewGroup.LayoutParams lp = roamingBotView.getLayoutParams();
             if (lp != null) {
+                boolean flying = lp.height > lp.width;
                 lp.width = px;
-                lp.height = px;
+                lp.height = px + (flying ? Math.round(px * .68f) : 0);
                 roamingBotView.setLayoutParams(lp);
+                try { updateRoamingWindowPosition(); } catch (IllegalArgumentException ignored) { }
             }
         });
         roamPuffAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
@@ -1219,14 +1310,22 @@ public class FloatingOverlayService extends Service {
                         isDefocusNow(), routinesSinceReturn);
     }
 
+    private int pickRoamRoutineWithFlight() {
+        // Give the new flight routine regular screen time without repeating it back to back.
+        if (lastRoamRoutine != 8 && roamRandom.nextFloat() < 0.45f) return 8;
+        return com.scrollbuddy.app.utils.MindfulLogic.pickRandomRoamRoutine(lastRoamRoutine, roamRandom);
+    }
+
     private void runRoutine(int routine) {
         switch (routine) {
             case 0: runEscapeBottomWalkRoutine(); break;
             case 1: runEdgePeekRoutine(); break;
             case 2: runCenterHopRoutine(); break;
+            case 3: runParachuteGlideRoutine(); break;
             case 4: runPuffAlmostBurstRoutine(); break;
             case 5: runSpinZoomiesRoutine(); break;
             case 6: runWaveSignRoutine(); break;
+            case 8: runParachuteGlideRoutine(); break;
             default: runCornerSneakPeekRoutine(); break;
         }
     }
@@ -1328,7 +1427,7 @@ public class FloatingOverlayService extends Service {
             forceReturnBotToIsland();
             return;
         }
-        int next = com.scrollbuddy.app.utils.MindfulLogic.pickRandomRoamRoutine(lastRoamRoutine, roamRandom);
+        int next = pickRoamRoutineWithFlight();
         if (next == 3) {
             next = com.scrollbuddy.app.utils.MindfulLogic.pickRandomRoamRoutine(3, roamRandom);
         }
@@ -1375,6 +1474,7 @@ public class FloatingOverlayService extends Service {
                 roamingBotView.setWalkingMode(false, 0f);
                 roamingBotView.pauseAnimations();
             }
+            foldParachuteImmediately();
             if (roamingView != null) {
                 roamingView.setVisibility(View.GONE);
             }
@@ -1391,6 +1491,7 @@ public class FloatingOverlayService extends Service {
     }
 
     private void cancelRoamingImmediately() {
+        foldParachuteImmediately();
         mainHandler.removeCallbacks(roamScheduler);
         mainHandler.removeCallbacks(chainRunnable);
         mainHandler.removeCallbacks(roamCatchTimeoutRunnable);
@@ -1398,7 +1499,6 @@ public class FloatingOverlayService extends Service {
         catchHold = false;
         routinesSinceReturn = 0;
         isRoamingActive = false;
-        setIslandGlideHighlight(false);
         if (roamMoveAnimator != null) {
             roamMoveAnimator.cancel();
             roamMoveAnimator = null;
@@ -1406,10 +1506,6 @@ public class FloatingOverlayService extends Service {
         if (roamPuffAnimator != null) {
             roamPuffAnimator.cancel();
             roamPuffAnimator = null;
-        }
-        if (islandGlideAnimator != null) {
-            islandGlideAnimator.cancel();
-            islandGlideAnimator = null;
         }
         if (roamingBotView != null) {
             roamingBotView.setWalkingMode(false, 0f);
@@ -1444,6 +1540,9 @@ public class FloatingOverlayService extends Service {
         View card = shieldView.findViewById(R.id.shield_card);
         shieldBotView = shieldView.findViewById(R.id.cute_bot_shield);
         shieldRing = shieldView.findViewById(R.id.shield_breath_ring);
+        sighProgressRing = shieldView.findViewById(R.id.sigh_progress_ring);
+        sighTimerLabel = shieldView.findViewById(R.id.tv_sigh_timer_label);
+        exitAfterHoldBtn = shieldView.findViewById(R.id.btn_challenge_exit_after_hold);
         TextView explainBanner = shieldView.findViewById(R.id.tv_shield_explain_banner);
         TextView countChip = shieldView.findViewById(R.id.tv_shield_count_chip);
         TextView energyChip = shieldView.findViewById(R.id.tv_shield_energy_chip);
@@ -1558,6 +1657,8 @@ public class FloatingOverlayService extends Service {
 
         shieldBotView.setBotStyle(prefsHelper.getBotStyle());
         shieldBotView.setAccessory(prefsHelper.getBotAccessory());
+        shieldBotView.setNightCapAuto(lateNight);
+        shieldBotView.setChargingDockMode(false);
         shieldBotView.setLimitProgress(1.0f);
         shieldBotView.setExpression(botEnergy <= 40
                 ? com.scrollbuddy.app.utils.MindfulLogic.EXPR_SLEEPY
@@ -1565,11 +1666,7 @@ public class FloatingOverlayService extends Service {
         shieldBotView.setOnClickListener(v -> shieldBotView.reactToTap());
 
         boolean strictMode = prefsHelper.isStrictModeEnabled();
-        if (strictMode && !breakActive) {
-            snoozeBtn.setText("Complete 10s breath to unlock snooze");
-            snoozeBtn.setEnabled(false);
-            snoozeBtn.setAlpha(0.50f);
-        }
+        strictBreathCompleted = false;
 
         breatheBtn.setOnClickListener(v -> startGuidedBreathing(breatheBtn, snoozeBtn));
         shieldView.findViewById(R.id.btn_shield_timed_break).setOnClickListener(v -> startTimedBreak(SNOOZE_DURATION_MS));
@@ -1586,16 +1683,8 @@ public class FloatingOverlayService extends Service {
 
         // Escalating Friction Ladder (only when not in a hard real-world Break Lock)
         if (!breakActive) {
-            // Polymorphic ghost-link placement (left / center / right) defeats thumb autopilot
-            int align = prefsHelper.nextPolymorphicAlignment();
-            android.widget.LinearLayout.LayoutParams slp =
-                    (android.widget.LinearLayout.LayoutParams) snoozeBtn.getLayoutParams();
-            if (slp != null) {
-                slp.gravity = align == 0 ? Gravity.START : align == 1 ? Gravity.CENTER_HORIZONTAL : Gravity.END;
-                snoozeBtn.setLayoutParams(slp);
-            }
             configureEscalatingSnoozeUi(
-                    today, logicalDay, nightKey, snoozesUsed, lateNight, strictMode, snoozeBtn,
+                    today, logicalDay, nightKey, snoozesUsed, lateNight, strictMode, snoozeBtn, breatheBtn,
                     challengeBox, challengePrompt, holdUnlockBtn, challengeOpts,
                     typingContainer, typingTarget, typingInput,
                     swipeContainer, swipeLabel, swipeSeek,
@@ -1604,20 +1693,8 @@ public class FloatingOverlayService extends Service {
             if (cancelChallenge != null) {
                 cancelChallenge.setOnClickListener(v -> setChallengeMode(false));
             }
-            // Encourage taking a break first: keep the muted snooze link hidden for 3 seconds
-            snoozeBtn.setVisibility(View.INVISIBLE);
-            snoozeBtn.setAlpha(0f);
-            if (shieldSnoozeRevealRunnable != null) {
-                mainHandler.removeCallbacks(shieldSnoozeRevealRunnable);
-            }
-            shieldSnoozeRevealRunnable = () -> {
-                shieldSnoozeRevealRunnable = null;
-                if (!isShieldAdded || shieldView == null) return;
-                if (challengeBox.getVisibility() == View.VISIBLE) return;
-                snoozeBtn.setVisibility(View.VISIBLE);
-                snoozeBtn.animate().alpha(snoozeBtn.isEnabled() ? 0.68f : 0.45f).setDuration(350L).start();
-            };
-            mainHandler.postDelayed(shieldSnoozeRevealRunnable, 3000L);
+            snoozeBtn.setVisibility(View.VISIBLE);
+            snoozeBtn.setAlpha(1f);
         }
 
         int shieldHeight = breakActive
@@ -1642,6 +1719,9 @@ public class FloatingOverlayService extends Service {
             windowManager.addView(shieldView, shieldParams);
             isShieldAdded = true;
             isShieldVisible = true;
+            if (shieldInCooldownWall) {
+                startShieldCooldownTicker(snoozeBtn, totalCount, dailyLimit, isFocusMode);
+            }
             cancelRoamingImmediately();
             shieldBotView.resumeAnimations();
 
@@ -1669,10 +1749,6 @@ public class FloatingOverlayService extends Service {
     private void setChallengeMode(boolean on) {
         if (shieldView == null) return;
         if (on) {
-            if (shieldSnoozeRevealRunnable != null) {
-                mainHandler.removeCallbacks(shieldSnoozeRevealRunnable);
-                shieldSnoozeRevealRunnable = null;
-            }
             if (breathingAnimator != null && breathingAnimator.isRunning()) {
                 breathingAnimator.cancel();
             }
@@ -1684,9 +1760,13 @@ public class FloatingOverlayService extends Service {
         if (actions != null) actions.setVisibility(on ? View.GONE : View.VISIBLE);
         if (info != null) info.setVisibility(on ? View.GONE : View.VISIBLE);
         if (box != null) box.setVisibility(on ? View.VISIBLE : View.GONE);
+        android.widget.ScrollView shieldScroll = shieldView.findViewById(R.id.shield_scroll);
+        if (shieldScroll != null) {
+            shieldScroll.post(() -> shieldScroll.smoothScrollTo(0, on && box != null ? box.getTop() : 0));
+        }
         if (snooze != null) {
             snooze.setVisibility(on ? View.GONE : View.VISIBLE);
-            if (!on) snooze.setAlpha(snooze.isEnabled() ? 0.68f : 0.45f);
+            if (!on) snooze.setAlpha(1f);
         }
         if (!on) {
             if (holdUnlockAnimator != null) holdUnlockAnimator.cancel();
@@ -1694,6 +1774,12 @@ public class FloatingOverlayService extends Service {
                 shieldRing.setScaleX(1f);
                 shieldRing.setScaleY(1f);
             }
+            if (sighProgressRing != null) {
+                sighProgressRing.reset();
+                sighProgressRing.setVisibility(View.GONE);
+            }
+            if (sighTimerLabel != null) sighTimerLabel.setVisibility(View.GONE);
+            if (exitAfterHoldBtn != null) exitAfterHoldBtn.setVisibility(View.GONE);
             setShieldFocusableForTyping(false);
             int[] hide = {R.id.btn_shield_hold_unlock, R.id.challenge_typing_container,
                     R.id.challenge_swipe_container, R.id.btn_challenge_accessible_hold};
@@ -1729,6 +1815,35 @@ public class FloatingOverlayService extends Service {
                 android.widget.Toast.LENGTH_SHORT).show();
     }
 
+    private void startShieldCooldownTicker(TextView button, int total, int limit, boolean focusMode) {
+        if (shieldCooldownTicker != null) mainHandler.removeCallbacks(shieldCooldownTicker);
+        shieldCooldownTicker = new Runnable() {
+            @Override public void run() {
+                if (!isShieldAdded || shieldView == null || !shieldInCooldownWall) return;
+                long now = System.currentTimeMillis();
+                long until = prefsHelper.getSnoozeCooldownWallUntil();
+                boolean nightLocked = prefsHelper.isInNightWindowNow()
+                        && prefsHelper.isNightSnoozeUsed(prefsHelper.getCurrentNightWindowKey());
+                boolean wallLocked = com.scrollbuddy.app.utils.MindfulLogic.snoozeFrictionStage(
+                        prefsHelper.getSnoozesUsedToday(prefsHelper.getLogicalDayKey())) >= 3 && until > now;
+                if (!nightLocked && !wallLocked) {
+                    dismissLimitShield();
+                    presentLimitShield(total, limit, focusMode);
+                    return;
+                }
+                button.setText(cooldownButtonLabel(until, now, nightLocked));
+                mainHandler.postDelayed(this, 1000L);
+            }
+        };
+        shieldCooldownTicker.run();
+    }
+
+    private String cooldownButtonLabel(long until, long now, boolean nightLocked) {
+        if (until <= now) return "Night snooze used · View unlock options";
+        long seconds = Math.max(1L, (until - now + 999L) / 1000L);
+        return String.format(Locale.getDefault(), "Cooldown %d:%02d · View options", seconds / 60, seconds % 60);
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private void configureEscalatingSnoozeUi(
             String today,
@@ -1738,6 +1853,7 @@ public class FloatingOverlayService extends Service {
             boolean lateNight,
             boolean strictMode,
             TextView snoozeBtn,
+            TextView breatheBtn,
             View challengeBox,
             TextView challengePrompt,
             TextView holdUnlockBtn,
@@ -1759,15 +1875,20 @@ public class FloatingOverlayService extends Service {
 
         if ((stage >= 3 && wallUntil > nowMs) || nightExtensionExhausted) {
             shieldInCooldownWall = true;
-            if (nightExtensionExhausted && wallUntil <= nowMs) {
-                snoozeBtn.setText("Night extension used · Rest until morning");
-            } else {
-                int minsLeft = Math.max(1, (int) ((wallUntil - nowMs + 59_999L) / 60_000L));
-                snoozeBtn.setText(String.format(Locale.getDefault(),
-                        "CuteBot recharging · %dm cooldown left", minsLeft));
+            if (shieldBotView != null) {
+                shieldBotView.setChargingDockMode(true);
+                shieldBotView.setExpression(com.scrollbuddy.app.utils.MindfulLogic.EXPR_SLEEPY);
             }
-            snoozeBtn.setEnabled(false);
-            snoozeBtn.setAlpha(0.55f);
+            snoozeBtn.setText(cooldownButtonLabel(wallUntil, nowMs, nightExtensionExhausted));
+            snoozeBtn.setEnabled(true);
+            snoozeBtn.setOnClickListener(v -> {
+                if (escapeValvesBox != null) {
+                    escapeValvesBox.post(() -> {
+                        if (escapeValvesBox != null) escapeValvesBox.requestRectangleOnScreen(
+                                new android.graphics.Rect(0, 0, escapeValvesBox.getWidth(), escapeValvesBox.getHeight()), true);
+                    });
+                }
+            });
             com.scrollbuddy.app.utils.HapticHelper.vibrateSoftThud(this, prefsHelper);
 
             // Stage 5 Anti-Uninstall Escape Valves (Specific-Reel Pass 2x/wk + 30s Hold Override + explicit confirm)
@@ -1781,24 +1902,21 @@ public class FloatingOverlayService extends Service {
                         specificPassBtn.setText("Friend sent 1 specific Reel (" + passesLeft + " left this week)");
                         specificPassBtn.setOnClickListener(v -> {
                             prefsHelper.incrementSpecificReelPassesUsedThisWeek();
-                            grantMicroSnooze(today, logicalDay, nightKey, 1, 1, false, false, lateNight ? 3 : 1);
+                            grantMicroSnooze(today, logicalDay, nightKey, 1, 2, false, false, true, lateNight ? 3 : 1);
                         });
                     } else {
                         specificPassBtn.setVisibility(View.GONE);
                     }
                 }
                 if (emergencyHoldBtn != null) {
-                    // Bedtime Monk Mode hides the 30s override during the configured night window
-                    if (lateNight && prefsHelper.isBedtimeMonkModeEnabled()) {
-                        emergencyHoldBtn.setVisibility(View.GONE);
-                    } else {
+                    {
                         emergencyHoldBtn.setVisibility(View.VISIBLE);
                         final boolean[] overrideReady = {false};
                         emergencyHoldBtn.setOnTouchListener((v, ev) -> {
                             if (overrideReady[0]) {
                                 if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
-                                    // Bounded 3-clip / 3-min override; preserves unexpired cooldown wall!
-                                    grantMicroSnooze(today, logicalDay, nightKey, 3, 1, false, false, lateNight ? 3 : 2);
+                                    // Bounded 3-clip / 3-min override; preserves unexpired cooldown wall & snooze count!
+                                    grantMicroSnooze(today, logicalDay, nightKey, 3, 1, false, false, true, lateNight ? 3 : 2);
                                 }
                                 return true;
                             }
@@ -1817,7 +1935,7 @@ public class FloatingOverlayService extends Service {
                                             a.cancel();
                                             overrideReady[0] = true;
                                             com.scrollbuddy.app.utils.HapticHelper.vibrateSoftThud(this, prefsHelper);
-                                            emergencyHoldBtn.setText("✓ Tap to confirm 3-clip override");
+                                            emergencyHoldBtn.setText("Release to unlock 3 clips");
                                             emergencyHoldBtn.setTextColor(0xFFA7F3D0);
                                             emergencyHoldBtn.setAlpha(1f);
                                         }
@@ -1828,7 +1946,7 @@ public class FloatingOverlayService extends Service {
                                 case MotionEvent.ACTION_CANCEL:
                                     if (emergencyHoldAnimator != null && emergencyHoldAnimator.isRunning()) {
                                         emergencyHoldAnimator.cancel();
-                                        emergencyHoldBtn.setText("Need to override? Press & Hold 30s");
+                                        emergencyHoldBtn.setText("Override · Hold 30s for 3 clips");
                                     }
                                     return true;
                                 default:
@@ -1841,27 +1959,38 @@ public class FloatingOverlayService extends Service {
             return;
         }
 
-        // Late-Night JITAI skips stimulating cognitive typing -> straight to calming 10s Sigh (2 dimmed reels)
+        // Spec §5 Stage 5: After a daytime cooldown expires, grant a fresh Snooze 1 -> Snooze 2 cycle
+        // while keeping cooldown_breaches so the next cooldown escalates 15m -> 30m -> 60m.
+        if (!lateNight && stage >= 3 && wallUntil <= nowMs) {
+            prefsHelper.resetSnoozeCycleAfterCooldown(logicalDay);
+            stage = 1;
+        }
+
+        // Late-Night JITAI skips stimulating cognitive typing -> straight to calming 10s Sigh (configurable reels)
         shieldInCooldownWall = false;
         final int effectiveStage = lateNight ? 1 : (stage >= 3 ? 2 : stage);
-        final int grantReels = lateNight ? 2
+        final int grantReels = lateNight
+                ? prefsHelper.getNightSnoozeReels()
                 : (effectiveStage == 1
-                        ? com.scrollbuddy.app.utils.MindfulLogic.SNOOZE_1_REELS
-                        : com.scrollbuddy.app.utils.MindfulLogic.SNOOZE_2_REELS);
+                        ? prefsHelper.getSnooze1Reels()
+                        : prefsHelper.getSnooze2Reels());
         final long holdDurationMs = com.scrollbuddy.app.utils.MindfulLogic.firstSnoozeHoldDurationMs(
                 !lateNight && prefsHelper.isDaytimeBurstActive(nowMs));
         final int holdSec = (int) (holdDurationMs / 1000L);
 
         final String snoozeLabel = effectiveStage == 1
-                ? "Unlock " + grantReels + " reels (" + holdSec + "s hold)"
-                : "Unlock " + grantReels + " dimmed reels (check-in)";
+                ? "Unlock " + grantReels + " Reels / Shorts · " + holdSec + "s hold"
+                : "Unlock " + grantReels + " Reels / Shorts · Check-in";
         pendingSnoozeLabel = snoozeLabel;
-        if (!strictMode) {
-            snoozeBtn.setText(snoozeLabel);
-        }
+        snoozeBtn.setEnabled(true);
+        snoozeBtn.setText(strictMode ? "Breathe 10s to unlock " + grantReels + " Reels" : snoozeLabel);
 
         snoozeBtn.setOnClickListener(v -> {
             if (!snoozeBtn.isEnabled()) return;
+            if (strictMode && !strictBreathCompleted) {
+                startGuidedBreathing(breatheBtn, snoozeBtn);
+                return;
+            }
             prefsHelper.recordChallengeStarted();
             setChallengeMode(true);
             if (effectiveStage == 1) {
@@ -1892,21 +2021,32 @@ public class FloatingOverlayService extends Service {
     ) {
         if (typingContainer != null) typingContainer.setVisibility(View.GONE);
         if (swipeContainer != null) swipeContainer.setVisibility(View.GONE);
+        if (exitAfterHoldBtn != null) exitAfterHoldBtn.setVisibility(View.GONE);
         View accessibleFallback = shieldView != null ? shieldView.findViewById(R.id.btn_challenge_accessible_hold) : null;
         if (accessibleFallback != null) accessibleFallback.setVisibility(View.GONE);
 
         final int totalSec = Math.max(10, (int) (holdDurationMs / 1000L));
+        if (sighProgressRing != null) {
+            sighProgressRing.reset();
+            sighProgressRing.setVisibility(View.VISIBLE);
+        }
+        if (sighTimerLabel != null) {
+            sighTimerLabel.setText(String.format(Locale.getDefault(), "0.0s / %ds", totalSec));
+            sighTimerLabel.setVisibility(View.VISIBLE);
+        }
         final String[] reasons = {"Bored", "Stressed", "Specific", "Habit"};
         prompt.setText("Pick your trigger, then HOLD for " + totalSec + "s"
                 + (totalSec > 10 ? " (fast-swipe burst)" : ""));
         holdBtn.setVisibility(View.GONE);
 
+        final boolean[] holdCompleted = {false};
         for (int i = 0; i < opts.length; i++) {
             final int idx = i;
             opts[i].setVisibility(View.VISIBLE);
             opts[i].setText(reasons[i]);
             opts[i].setAlpha(0.85f);
             opts[i].setOnClickListener(v -> {
+                if (holdCompleted[0]) return;
                 prefsHelper.recordSnoozeReason(reasons[idx]);
                 for (int j = 0; j < opts.length; j++) {
                     opts[j].setAlpha(j == idx ? 1.0f : 0.45f);
@@ -1916,12 +2056,11 @@ public class FloatingOverlayService extends Service {
             });
         }
 
-        final boolean[] holdCompleted = {false};
         holdBtn.setOnTouchListener((v, event) -> {
             if (holdCompleted[0]) {
                 if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                     prefsHelper.recordChallengeCompleted();
-                    grantMicroSnooze(today, logicalDay, nightKey, grantReels, 1, lateNight, lateNight, lateNight ? 3 : 1);
+                    grantMicroSnooze(today, logicalDay, nightKey, grantReels, 1, lateNight, lateNight, false, lateNight ? 3 : 1);
                 }
                 return true;
             }
@@ -1936,11 +2075,16 @@ public class FloatingOverlayService extends Service {
                     holdUnlockAnimator.setInterpolator(new android.view.animation.LinearInterpolator());
                     holdUnlockAnimator.addUpdateListener(a -> {
                         float sec = (float) a.getAnimatedValue();
+                        float frac = Math.min(1f, sec / (float) totalSec);
+                        if (sighTimerLabel != null) {
+                            sighTimerLabel.setText(String.format(Locale.getDefault(), "%.1fs / %ds", Math.min(sec, totalSec), totalSec));
+                        }
                         if (sec < 3.0f) {
                             if (!cuedInhale[0]) {
                                 cuedInhale[0] = true;
                                 com.scrollbuddy.app.utils.HapticHelper.vibrateLowTick(this, prefsHelper, 0.45f);
                             }
+                            if (sighProgressRing != null) sighProgressRing.setProgress(frac, 0xFF06B6D4);
                             holdBtn.setText("Inhale slowly... " + Math.max(1, 3 - (int) sec) + "s");
                             if (shieldRing != null) {
                                 float s = 0.90f + 0.22f * (sec / 3.0f);
@@ -1952,6 +2096,7 @@ public class FloatingOverlayService extends Service {
                                 cuedTopOff[0] = true;
                                 com.scrollbuddy.app.utils.HapticHelper.vibrateSighTopOff(this, prefsHelper);
                             }
+                            if (sighProgressRing != null) sighProgressRing.setProgress(frac, 0xFFF59E0B);
                             holdBtn.setText("Brief top-off inhale...");
                             if (shieldRing != null) {
                                 shieldRing.setScaleX(1.18f);
@@ -1959,6 +2104,7 @@ public class FloatingOverlayService extends Service {
                             }
                         } else if (sec < totalSec) {
                             int rem = Math.max(1, totalSec - (int) sec);
+                            if (sighProgressRing != null) sighProgressRing.setProgress(frac, 0xFF10B981);
                             holdBtn.setText("Long calm exhale... " + rem + "s");
                             if (shieldRing != null) {
                                 float p = (sec - 4.5f) / Math.max(1f, totalSec - 4.5f);
@@ -1970,11 +2116,22 @@ public class FloatingOverlayService extends Service {
                             a.cancel();
                             holdCompleted[0] = true;
                             com.scrollbuddy.app.utils.HapticHelper.vibrateSoftThud(this, prefsHelper);
+                            if (sighProgressRing != null) sighProgressRing.setProgress(1f, 0xFF10B981);
+                            if (sighTimerLabel != null) sighTimerLabel.setText("Breath complete ✓");
                             if (shieldRing != null) {
                                 shieldRing.setScaleX(1f);
                                 shieldRing.setScaleY(1f);
                             }
-                            holdBtn.setText("✓ Tap to unlock " + grantReels + " clips");
+                            if (exitAfterHoldBtn != null) {
+                                exitAfterHoldBtn.setVisibility(View.VISIBLE);
+                                exitAfterHoldBtn.setOnClickListener(ev -> {
+                                    prefsHelper.recordImmediateExit();
+                                    rewardMindfulExit(today);
+                                    dismissLimitShield();
+                                    ScrollCounterAccessibilityService.requestSafeBackExit(this);
+                                });
+                            }
+                            holdBtn.setText("Release to unlock " + grantReels + " clips");
                         }
                     });
                     holdUnlockAnimator.start();
@@ -1983,6 +2140,10 @@ public class FloatingOverlayService extends Service {
                 case MotionEvent.ACTION_CANCEL:
                     if (holdUnlockAnimator != null && holdUnlockAnimator.isRunning()) {
                         holdUnlockAnimator.cancel();
+                        if (sighProgressRing != null) sighProgressRing.reset();
+                        if (sighTimerLabel != null) {
+                            sighTimerLabel.setText(String.format(Locale.getDefault(), "0.0s / %ds", totalSec));
+                        }
                         holdBtn.setText("Let go! Press & HOLD full " + totalSec + "s");
                         if (shieldRing != null) {
                             shieldRing.setScaleX(1f);
@@ -2034,7 +2195,7 @@ public class FloatingOverlayService extends Service {
                     if (done[0]) {
                         if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
                             prefsHelper.recordChallengeCompleted();
-                            grantMicroSnooze(today, logicalDay, nightKey, grantReels, 2, true, false, 2);
+                            grantMicroSnooze(today, logicalDay, nightKey, grantReels, 2, true, false, false, 2);
                         }
                         return true;
                     }
@@ -2075,12 +2236,36 @@ public class FloatingOverlayService extends Service {
         int mode = prefsHelper.nextSemanticMode();
 
         if (mode == 0 && typingContainer != null && typingTarget != null && typingInput != null) {
-            // Mode A: Personal Value Affirmation Typing (TypeOut)
+            // Mode A: Personal Value Affirmation Typing (TypeOut) with char progress, paste block & explicit confirm
             for (TextView b : opts) b.setVisibility(View.GONE);
             String phrase = prefsHelper.getAffirmationPhrase();
-            prompt.setText("Type your reminder to unlock " + grantReels + " dimmed Reels:");
+            String targetNorm = phrase.trim().toLowerCase(Locale.US);
+            TextView typingProgress = shieldView != null ? shieldView.findViewById(R.id.tv_typing_progress) : null;
+            TextView typingUnlockBtn = shieldView != null ? shieldView.findViewById(R.id.btn_typing_unlock_confirm) : null;
+            prompt.setText("Type your reminder to unlock " + grantReels + " dimmed clips:");
             typingTarget.setText(phrase);
             typingInput.setText("");
+            typingInput.setCustomSelectionActionModeCallback(new android.view.ActionMode.Callback() {
+                @Override public boolean onCreateActionMode(android.view.ActionMode m, android.view.Menu menu) { return false; }
+                @Override public boolean onPrepareActionMode(android.view.ActionMode m, android.view.Menu menu) { return false; }
+                @Override public boolean onActionItemClicked(android.view.ActionMode m, android.view.MenuItem item) { return false; }
+                @Override public void onDestroyActionMode(android.view.ActionMode m) {}
+            });
+            if (typingProgress != null) {
+                typingProgress.setText("0 / " + targetNorm.length() + " characters matched");
+                typingProgress.setTextColor(0xFF94A3B8);
+            }
+            if (typingUnlockBtn != null) {
+                typingUnlockBtn.setEnabled(false);
+                typingUnlockBtn.setAlpha(0.45f);
+                typingUnlockBtn.setText("Unlock " + grantReels + " dimmed clips");
+                typingUnlockBtn.setOnClickListener(v -> {
+                    if (!typingUnlockBtn.isEnabled()) return;
+                    setShieldFocusableForTyping(false);
+                    prefsHelper.recordChallengeCompleted();
+                    grantMicroSnooze(today, logicalDay, nightKey, grantReels, 2, true, false, false, 2);
+                });
+            }
             typingContainer.setVisibility(View.VISIBLE);
             setShieldFocusableForTyping(true);
             typingInput.requestFocus();
@@ -2100,10 +2285,24 @@ public class FloatingOverlayService extends Service {
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
                 @Override public void afterTextChanged(android.text.Editable s) {
                     String typed = s != null ? s.toString().trim().toLowerCase(Locale.US) : "";
-                    if (typed.equals(phrase.trim().toLowerCase(Locale.US))) {
-                        setShieldFocusableForTyping(false);
-                        prefsHelper.recordChallengeCompleted();
-                        grantMicroSnooze(today, logicalDay, nightKey, grantReels, 2, true, false, 2);
+                    int matched = 0;
+                    for (int i = 0; i < typed.length() && i < targetNorm.length(); i++) {
+                        if (typed.charAt(i) == targetNorm.charAt(i)) matched++;
+                        else break;
+                    }
+                    boolean exact = typed.equals(targetNorm);
+                    if (typingProgress != null) {
+                        typingProgress.setText(exact
+                                ? "Exact match! Ready to confirm."
+                                : matched + " / " + targetNorm.length() + " characters matched");
+                        typingProgress.setTextColor(exact ? 0xFFA7F3D0 : 0xFF94A3B8);
+                    }
+                    if (typingUnlockBtn != null) {
+                        typingUnlockBtn.setEnabled(exact);
+                        typingUnlockBtn.setAlpha(exact ? 1f : 0.45f);
+                        typingUnlockBtn.setBackgroundResource(exact
+                                ? R.drawable.bg_shield_primary_btn
+                                : R.drawable.bg_overlay_limit_chip);
                     }
                 }
             };
@@ -2113,10 +2312,10 @@ public class FloatingOverlayService extends Service {
             // Mode B: Real-World Next-Action Swipe Attractor (MindPhone + Bravo-Lillo)
             final String[] actions = {"Drink water", "Back to work", "Stretch", "Walk"};
             final String[] selectedAction = {actions[0]};
-            prompt.setText("What's next after " + grantReels + " Reels? Pick & slide:");
+            prompt.setText("What's next after " + grantReels + " clips? Pick & slide:");
             swipeContainer.setVisibility(View.VISIBLE);
             swipeSeek.setProgress(0);
-            swipeLabel.setText("Slide to commit: " + grantReels + " Reels, then " + selectedAction[0] + " →");
+            swipeLabel.setText("Slide to commit: " + grantReels + " clips, then " + selectedAction[0] + " → (0%)");
             for (int i = 0; i < opts.length; i++) {
                 final int idx = i;
                 opts[i].setVisibility(View.VISIBLE);
@@ -2125,14 +2324,16 @@ public class FloatingOverlayService extends Service {
                 opts[i].setOnClickListener(v -> {
                     selectedAction[0] = actions[idx];
                     for (int j = 0; j < opts.length; j++) opts[j].setAlpha(j == idx ? 1.0f : 0.55f);
-                    swipeLabel.setText("Slide to commit: " + grantReels + " Reels, then " + selectedAction[0] + " →");
+                    swipeSeek.setProgress(0);
+                    swipeLabel.setText("Slide to commit: " + grantReels + " clips, then " + selectedAction[0] + " → (0%)");
                 });
             }
             swipeSeek.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(android.widget.SeekBar sb, int p, boolean fromUser) {
+                    swipeLabel.setText("Slide to commit: " + grantReels + " clips, then " + selectedAction[0] + " → (" + p + "%)");
                     if (fromUser && p >= 92) {
                         prefsHelper.recordChallengeCompleted();
-                        grantMicroSnooze(today, logicalDay, nightKey, grantReels, 2, true, false, 2);
+                        grantMicroSnooze(today, logicalDay, nightKey, grantReels, 2, true, false, false, 2);
                     }
                 }
                 @Override public void onStartTrackingTouch(android.widget.SeekBar sb) {
@@ -2143,11 +2344,12 @@ public class FloatingOverlayService extends Service {
                 }
             });
         } else {
-            // Mode C: Daily Attempt Mirror + 1->2->3->4 Path Trace
+            // Mode C: Daily Attempt Mirror + 1->2->3 Path Trace
             int visits = Math.max(1, prefsHelper.getShortVisitsToday(logicalDay));
             int total = Math.max(0, lastIgCount) + Math.max(0, lastYtCount);
-            prompt.setText(total + " Reels across " + visits + " visits today · Tap 1 → 2 → 3 → 4");
-            int[] nums = new int[]{1, 2, 3, 4};
+            String watchStr = PrefsHelper.formatWatchDuration(prefsHelper.getWatchSeconds(today));
+            prompt.setText(total + " clips · " + visits + " visits · " + watchStr + " today\nTap 1 → 2 → 3");
+            int[] nums = new int[]{1, 2, 3};
             for (int i = nums.length - 1; i > 0; i--) {
                 int j = roamRandom.nextInt(i + 1);
                 int tmp = nums[i];
@@ -2156,8 +2358,12 @@ public class FloatingOverlayService extends Service {
             }
             final int[] expected = {1};
             for (int i = 0; i < opts.length; i++) {
-                final int val = nums[i];
                 final TextView btn = opts[i];
+                if (i >= 3) {
+                    btn.setVisibility(View.GONE);
+                    continue;
+                }
+                final int val = nums[i];
                 btn.setVisibility(View.VISIBLE);
                 btn.setText(String.valueOf(val));
                 btn.setAlpha(1f);
@@ -2165,17 +2371,18 @@ public class FloatingOverlayService extends Service {
                     if (val == expected[0]) {
                         btn.setAlpha(0.35f);
                         expected[0]++;
-                        if (expected[0] > 4) {
+                        if (expected[0] > 3) {
                             prefsHelper.recordChallengeCompleted();
-                            grantMicroSnooze(today, logicalDay, nightKey, grantReels, 2, true, false, 2);
+                            grantMicroSnooze(today, logicalDay, nightKey, grantReels, 2, true, false, false, 2);
                         }
                     } else {
                         com.scrollbuddy.app.utils.HapticHelper.vibrateEdgeKnock(this, prefsHelper);
                         expected[0] = 1;
-                        for (TextView b : opts) b.setAlpha(1f);
+                        for (int k = 0; k < 3; k++) opts[k].setAlpha(1f);
                     }
                 });
             }
+            return;
         }
     }
 
@@ -2187,23 +2394,34 @@ public class FloatingOverlayService extends Service {
             int effectiveStage,
             boolean activateCooldownWall,
             boolean consumeNightGrant,
+            boolean isException,
             int veilMode
     ) {
         if (!isShieldAdded) return;
         long nowMs = System.currentTimeMillis();
         snoozeStartedAtMs = nowMs;
-        prefsHelper.incrementSnoozesUsedToday(logicalDay);
+        if (!isException) {
+            prefsHelper.incrementSnoozesUsedToday(logicalDay);
+        }
         if (consumeNightGrant && nightKey != null && !nightKey.isEmpty()) {
             prefsHelper.markNightSnoozeUsed(nightKey);
         }
         prefsHelper.drainBotEnergy(today, com.scrollbuddy.app.utils.MindfulLogic.ENERGY_SNOOZE_COST);
         prefsHelper.setSnoozeReelsRemaining(grantReels);
-        long failsafeMs = com.scrollbuddy.app.utils.MindfulLogic.snoozeFailsafeMs(effectiveStage);
+        // Spec §2: Night snooze ceiling is 2 min (same as Stage 2), Stage 1 daytime is 3 min
+        long failsafeMs = com.scrollbuddy.app.utils.MindfulLogic.snoozeFailsafeMs(
+                consumeNightGrant ? 2 : effectiveStage);
         prefsHelper.setLimitShieldSnoozeUntil(nowMs + failsafeMs);
         prefsHelper.setActiveVeilMode(veilMode);
         if (activateCooldownWall) {
-            int breaches = prefsHelper.incrementCooldownBreachesToday(logicalDay);
-            long wallMs = com.scrollbuddy.app.utils.MindfulLogic.cooldownWallDurationMs(breaches);
+            long wallMs;
+            if (consumeNightGrant) {
+                wallMs = com.scrollbuddy.app.utils.MindfulLogic.nightCooldownDurationMs(
+                        java.time.LocalDateTime.now(), prefsHelper.getBedtimeEndHour());
+            } else {
+                int breaches = prefsHelper.incrementCooldownBreachesToday(logicalDay);
+                wallMs = com.scrollbuddy.app.utils.MindfulLogic.cooldownWallDurationMs(breaches);
+            }
             prefsHelper.setSnoozeCooldownWallUntil(nowMs + wallMs);
         }
         dismissLimitShield();
@@ -2334,8 +2552,9 @@ public class FloatingOverlayService extends Service {
         if (windowManager == null || !PermissionHelper.canDrawOverlays(this) || mode <= 0) return;
         hideSensoryVeil();
         sensoryVeilView = LayoutInflater.from(this).inflate(R.layout.layout_sensory_veil, null);
-        int bgColor = mode == 3 ? 0x7A451A03 : (mode == 2 ? 0x8014111F : 0x3314111F);
-        sensoryVeilView.setBackgroundColor(bgColor);
+        int bgRes = mode == 3 ? R.drawable.bg_sensory_vignette_amber
+                : (mode == 2 ? R.drawable.bg_sensory_vignette_dim : R.drawable.bg_sensory_vignette);
+        sensoryVeilView.setBackgroundResource(bgRes);
 
         int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -2418,6 +2637,10 @@ public class FloatingOverlayService extends Service {
             return;
         }
         breatheBtn.setEnabled(false);
+        final boolean showSnoozeProgress = prefsHelper.isStrictModeEnabled()
+                && !shieldInCooldownWall && !strictBreathCompleted;
+        final CharSequence previousSnoozeText = snoozeBtn.getText();
+        if (showSnoozeProgress) snoozeBtn.setEnabled(false);
 
         // 10-second calm cycle: 0..4s Inhale, 4..6s Hold, 6..10s Exhale
         final boolean[] cancelled = {false};
@@ -2430,6 +2653,9 @@ public class FloatingOverlayService extends Service {
                 return;
             }
             float sec = (float) anim.getAnimatedValue();
+            if (showSnoozeProgress) {
+                snoozeBtn.setText("Breathing · " + Math.max(1, 10 - (int) sec) + "s left");
+            }
             if (shieldRing != null) {
                 float scale = sec < 4 ? .9f + .28f * sec / 4
                         : sec < 6 ? 1.18f : 1.18f - .28f * Math.min(1f, (sec - 6) / 4);
@@ -2456,6 +2682,10 @@ public class FloatingOverlayService extends Service {
                 if (shieldRing != null) { shieldRing.setScaleX(1); shieldRing.setScaleY(1); }
                 breatheBtn.setText("Take one 10s calming breath");
                 breatheBtn.setEnabled(true);
+                if (showSnoozeProgress) {
+                    snoozeBtn.setText(previousSnoozeText);
+                    snoozeBtn.setEnabled(true);
+                }
             }
             @Override public void onAnimationEnd(android.animation.Animator animation) {
                 if (cancelled[0] || !isShieldAdded || shieldView == null) return;
@@ -2467,14 +2697,11 @@ public class FloatingOverlayService extends Service {
                 breatheBtn.setText("Nice & calm — Ready!");
                 breatheBtn.setEnabled(true);
                 if (!shieldInCooldownWall) {
-                    if (shieldSnoozeRevealRunnable != null) {
-                        mainHandler.removeCallbacks(shieldSnoozeRevealRunnable);
-                        shieldSnoozeRevealRunnable = null;
-                    }
+                    strictBreathCompleted = true;
                     snoozeBtn.setText(pendingSnoozeLabel);
                     snoozeBtn.setEnabled(true);
                     snoozeBtn.setVisibility(View.VISIBLE);
-                    snoozeBtn.setAlpha(0.78f);
+                    snoozeBtn.setAlpha(1f);
                 }
             }
         });
@@ -2500,9 +2727,9 @@ public class FloatingOverlayService extends Service {
     }
 
     private void dismissLimitShield() {
-        if (shieldSnoozeRevealRunnable != null) {
-            mainHandler.removeCallbacks(shieldSnoozeRevealRunnable);
-            shieldSnoozeRevealRunnable = null;
+        if (shieldCooldownTicker != null) {
+            mainHandler.removeCallbacks(shieldCooldownTicker);
+            shieldCooldownTicker = null;
         }
         shieldInCooldownWall = false;
         if (shieldBreakTicker != null) {
@@ -2701,10 +2928,18 @@ public class FloatingOverlayService extends Service {
         boolean shouldShow = prefsHelper.isFloatingOverlayEnabled()
                 && PermissionHelper.canDrawOverlays(this)
                 && isTargetAppActive;
+        boolean justShown = shouldShow && !lastWasPillShown;
+        lastWasPillShown = shouldShow;
         overlayView.setVisibility(shouldShow ? View.VISIBLE : View.GONE);
         isPillCurrentlyVisible = shouldShow;
         if (shouldShow) {
             scheduleNextRoamCheck(currentRoamInitialDelayMs());
+            // Stage 0 normal entry: brief 1.5s ambient budget cue when entering Reels/Shorts below cap
+            if (justShown && !isOverLimitNow() && !isSnoozedNow() && !isShieldAdded && !isPreEntryAdded) {
+                int total = Math.max(0, lastIgCount) + Math.max(0, lastYtCount);
+                int limit = Math.max(1, prefsHelper.getDailyLimit());
+                displayMicroBubble(total + " / " + limit + " clips today", 1500L);
+            }
         } else {
             cancelRoamingImmediately();
         }

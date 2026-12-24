@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/close_explorer" style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content" android:layout_height="48dp" android:text="Close" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:text="3D explorer" android:textSize="20sp" android:textStyle="bold"
+        android:textColor="@color/md_theme_onSurface" />
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/explorer_reset" style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content" android:layout_height="48dp" android:text="Reset" />
+</LinearLayout>

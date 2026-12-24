@@ -66,9 +66,9 @@
 
 ## 4. Anti-Doomscroll v2 & Limit Break Shield
 
-### 4.1 Tab-Aware Limit Break Shield
+### 4.1 Asymmetric Tab-Aware Limit Break Shield
 - **Use Case Name:** Targeted Reels/Shorts Blocking Without Breaking the App
-- **Use Case:** Overlays the Reels/Shorts player area when any limit is reached while keeping Instagram/YouTube's bottom navigation bar uncovered and tappable — allowing users to switch to DMs, Search, Home, or Subscriptions without getting locked out of the whole app.
+- **Use Case:** Overlays the Reels/Shorts player area with an **asymmetric layout** — muted ghost unlock link at the top (shifting Left/Center/Right across visits), CuteBot + factual context + *"Next up"* suggestion in the center, compact `5m`/`1m` break chips, and a dominant `56dp` bottom **`"Done for now (+15 Spark)"`** CTA in the thumb zone — while keeping Instagram/YouTube's bottom navigation bar uncovered and tappable.
 
 ### 4.2 Real-World Mindful Break Lock (1-Min & 5-Min)
 - **Use Case Name:** Unbypassable Cooldown Break Timer
@@ -78,13 +78,13 @@
 - **Use Case Name:** Rapid Re-Open, Repeated Visits & Night Pause Gate
 - **Use Case:** Detects mindless autopilot bounces (re-opening Reels/Shorts within **4 minutes** of closing), repeated sessions (**≥3 visits within 15 minutes**), or configurable night Wind-Down hours (default 11:00 PM – 6:00 AM) and locks the feed behind a live countdown gate (**30 seconds** by default, configurable in Settings to `10s · 15s · 30s · 60s`) asking *"Quick check or autopilot?"* before the user can continue.
 
-### 4.4 Escalating Friction Ladder & Finite Micro-Snooze
-- **Use Case Name:** High-Friction Controlled Unlocking
-- **Use Case:** Replaces mindless 1-tap snoozing with a strict daily unlock budget and focused single-task challenge mode:
-  - **Snooze 1:** Trigger reflection (*Bored / Stressed / Specific / Habit*) + continuous **10s Hold** (**12s** during an active daytime binge burst) + explicit confirmation tap → unlocks **+3 clips** (3-min ceiling).
-  - **Snooze 2:** Rotates across **Personal Value Affirmation Typing**, **Next-Action Commitment Swipe**, or **Daily Attempt Mirror + `1 → 2 → 3 → 4` Path Trace** (with an accessible **12s calm-hold** alternative) → unlocks **+2 Dimmed Clips** (2-min ceiling).
-  - **Snooze 3+:** Enforces an escalating **15m → 30m → 60m Cooldown Wall**.
-  - **Night Window:** Allows only 1 calming night extension per night window (preserved across the 5:00 AM reset).
+### 4.4 Escalating Friction Ladder & Configurable Finite Micro-Snooze
+- **Use Case Name:** High-Friction Controlled Unlocking With Custom Budgets
+- **Use Case:** Replaces mindless 1-tap snoozing with a strict daily unlock budget and focused single-task challenge mode (clip counts configurable in **Edit Limit**):
+  - **Snooze 1:** Trigger reflection (*Bored / Stressed / Specific / Habit*) + continuous **10s Hold** (**12s** during an active daytime binge burst) with a **conic sweep progress ring** (cyan Inhale → amber Top-Off → emerald Exhale) + dominant post-hold Exit CTA + explicit unlock confirmation → unlocks **`Snooze 1` clips** (default `3`, 3-min ceiling).
+  - **Snooze 2:** Rotates across **Personal Value Affirmation Typing** (customizable reminder, live character-match counter, paste disabled, explicit confirm), **Next-Action Commitment Swipe** (live `%`), or **Daily Attempt Mirror + `1 → 2 → 3` Path Trace** (with an accessible **12s calm-hold** alternative) → unlocks **`Snooze 2` Dimmed Clips** (default `2`, 2-min ceiling).
+  - **Snooze 3+:** Enforces an escalating **15m → 30m → 60m Cooldown Wall** with CuteBot's **Charging Dock** pad.
+  - **Night Window:** Allows 1 calming night extension per night window (default `2` clips, configurable) followed by a **60m / Until Wake** cooldown preserved across the 5:00 AM reset.
   - **Final-Clip Loop Failsafe:** Automatically engages the shield if the user loops on their final daily clip for 3 minutes without swiping.
 
 ### 4.5 Localized Sensory Dampening Veil
@@ -107,9 +107,9 @@
 
 ## 5. Flexible Limits, Schedules & Quick Actions
 
-### 5.1 Multi-Dimensional Daily Limits
-- **Use Case Name:** Combined, Per-App & Watch-Time Budgeting
-- **Use Case:** Lets users configure a combined daily scroll limit (with quick presets `25 / 50 / 75 / 100`), optional separate **Instagram Reels** and **YouTube Shorts** limits, and a **Daily Watch-Time Limit (minutes)**.
+### 5.1 Multi-Dimensional Daily Limits & Auto-Reset on Increase
+- **Use Case Name:** Combined, Per-App, Watch-Time & Snooze Budgeting
+- **Use Case:** Lets users configure a combined daily scroll limit (with quick presets `25 / 50 / 75 / 100`), optional separate **Instagram Reels** and **YouTube Shorts** limits, a **Daily Watch-Time Limit (minutes)**, and custom **Snooze 1 / Snooze 2 / Night** clip counts. **Increasing any limit automatically resets** today's snoozes used, cooldown wall, breaches, night extension flag, active veil, burst flag, and restores CuteBot Energy to `100%`.
 
 ### 5.2 Manual Focus Shield & Quick Settings Tile
 - **Use Case Name:** Instant On-Demand Blocking During Work or Study
@@ -131,13 +131,13 @@
 - **Use Case Name:** Visual Habit-Health Feedback Loop
 - **Use Case:** Starts at `100%` each day; snoozing drains `-35%` energy (making CuteBot visibly sleepy/pleading), while completing real-world breaks recharges `+20%`, turning self-control into caring for a companion.
 
-### 6.2 Honest 3-Minute Mindful Exit Spark & Streak Freezes
-- **Use Case Name:** Genuine Exit Rewards & Streak Protection
-- **Use Case:** Credits `+15 Spark` only when the user actually stays away from Reels/Shorts for at least 3 minutes after choosing a mindful exit (preventing 5-second bounce farming), alongside **Mindful Streaks** with **Streak Freeze** protection and milestone badges.
+### 6.2 Honest 3-Minute Mindful Exit Spark, Streak Freezes & Slip Recovery
+- **Use Case Name:** Genuine Exit Rewards & Guilt-Free Recovery
+- **Use Case:** Credits `+15 Spark` only when the user stays away from Reels/Shorts for at least 3 minutes after choosing a mindful exit, alongside **Mindful Streaks** with **Streak Freeze** protection, a morning-after **Fresh Battery** recovery banner when a freeze bridges yesterday, and automatic CuteBot **Final-Reel Flag**, **Charging Dock**, and **Nightcap** states.
 
-### 6.3 History, Trends & Day Inspector (`7D / 14D / 30D`)
-- **Use Case Name:** Long-Term Habit Trend Analysis
-- **Use Case:** Visualizes Instagram vs. YouTube counts against the daily limit line across 7-, 14-, and 30-day scrollable bar charts, with tap-to-inspect daily breakdowns (IG, YT, watch time, limit status), KPI cards (averages, week-over-week change, peak scroll hour, best day, estimated time saved), and one-tap **CSV Export**.
+### 6.3 History, Trends, Interactive 3D Explorer & Day Inspector (`7D / 14D / 30D`)
+- **Use Case Name:** Long-Term Habit Trend & 3D Visual Analysis
+- **Use Case:** Features a 100% offline **Interactive 3D Explorer** (drag to orbit, pinch to zoom, double-tap to reset, tap any 3D tower) with 3 modes (**3D Skyline** stacked IG+YT + translucent daily limit plane, **3D Hour City** 4×6 24-hour grid, and **3D IG vs YT Split**), alongside scrollable `7D / 14D / 30D` 2D stacked bars, a **24-Hour Scroll Rhythm Wave** curve with late-night shading, a **Platform Split Donut**, **Snooze Trigger** counts (*Bored / Stressed / Specific / Habit*), **Efficacy Metrics** (completed breaks, honest exits, challenge completion), KPI cards, and one-tap **CSV Export**.
 
 ### 6.4 Home Screen Glance Widget
 - **Use Case Name:** Ambient Home-Screen Accountability

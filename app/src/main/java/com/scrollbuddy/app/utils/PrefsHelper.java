@@ -87,6 +87,33 @@ public class PrefsHelper {
         return Math.max(0, prefs.getInt("snooze_reels_remaining", 0));
     }
 
+    public int getSnooze1Reels() {
+        return MindfulLogic.clampSnooze1Reels(
+                prefs.getInt("snooze_1_reels", MindfulLogic.SNOOZE_1_REELS));
+    }
+
+    public void setSnooze1Reels(int count) {
+        prefs.edit().putInt("snooze_1_reels", MindfulLogic.clampSnooze1Reels(count)).apply();
+    }
+
+    public int getSnooze2Reels() {
+        return MindfulLogic.clampSnooze2Reels(
+                prefs.getInt("snooze_2_reels", MindfulLogic.SNOOZE_2_REELS));
+    }
+
+    public void setSnooze2Reels(int count) {
+        prefs.edit().putInt("snooze_2_reels", MindfulLogic.clampSnooze2Reels(count)).apply();
+    }
+
+    public int getNightSnoozeReels() {
+        return MindfulLogic.clampNightSnoozeReels(
+                prefs.getInt("night_snooze_reels", MindfulLogic.NIGHT_SNOOZE_REELS));
+    }
+
+    public void setNightSnoozeReels(int count) {
+        prefs.edit().putInt("night_snooze_reels", MindfulLogic.clampNightSnoozeReels(count)).apply();
+    }
+
     public void setSnoozeReelsRemaining(int count) {
         prefs.edit().putInt("snooze_reels_remaining", Math.max(0, count)).apply();
     }
@@ -319,7 +346,36 @@ public class PrefsHelper {
                 .putInt("snoozes_used_" + logicalDay, 0)
                 .putInt("cooldown_breaches_" + logicalDay, 0)
                 .putLong("mindful_break_end", 0L)
+                .putLong("last_burst_active_ms", 0L)
+                .putBoolean("night_snooze_used_" + getCurrentNightWindowKey(), false)
                 .putInt("bot_energy_" + today, 100)
+                .apply();
+    }
+
+    /** Resets all snoozes, cooldown wall, night grant, veil, burst state & energy when user increases a limit. */
+    public void resetSnoozeAndCooldownState(String today, String logicalDay, String nightKey) {
+        prefs.edit()
+                .putLong(KEY_LIMIT_SHIELD_SNOOZE_UNTIL, 0L)
+                .putInt("snooze_reels_remaining", 0)
+                .putInt("active_veil_mode", 0)
+                .putLong("snooze_cooldown_wall_until", 0L)
+                .putInt("snoozes_used_" + logicalDay, 0)
+                .putInt("cooldown_breaches_" + logicalDay, 0)
+                .putLong("last_burst_active_ms", 0L)
+                .putString(KEY_LAST_NOTIFIED_DATE, "")
+                .putBoolean("night_snooze_used_" + nightKey, false)
+                .putInt("bot_energy_" + today, 100)
+                .apply();
+    }
+
+    /**
+     * Spec §5 Stage 5: After a daytime cooldown expires, return to a fresh Snooze 1 -> Snooze 2
+     * cycle while keeping `cooldown_breaches_<logicalDay>` so the next cooldown escalates 15->30->60m.
+     */
+    public void resetSnoozeCycleAfterCooldown(String logicalDay) {
+        prefs.edit()
+                .putInt("snoozes_used_" + logicalDay, 0)
+                .putLong("snooze_cooldown_wall_until", 0L)
                 .apply();
     }
 
@@ -660,6 +716,29 @@ public class PrefsHelper {
             }
         }
         return bestHour;
+    }
+
+    /** Returns the real 24-hour scroll count distribution stored on device. */
+    public int[] getHourlyScrollCounts() {
+        int[] counts = new int[24];
+        for (int h = 0; h < 24; h++) {
+            counts[h] = Math.max(0, prefs.getInt(KEY_HOURLY_PREFIX + h, 0));
+        }
+        return counts;
+    }
+
+    /** Returns recorded snooze trigger counts: [Bored, Stressed, Specific, Habit]. */
+    public int[] getSnoozeReasonCounts() {
+        return new int[]{
+                Math.max(0, prefs.getInt("snooze_reason_bored", 0)),
+                Math.max(0, prefs.getInt("snooze_reason_stressed", 0)),
+                Math.max(0, prefs.getInt("snooze_reason_specific", 0)),
+                Math.max(0, prefs.getInt("snooze_reason_habit", 0))
+        };
+    }
+
+    public int getCompletedMindfulBreaks() {
+        return Math.max(0, prefs.getInt("completed_mindful_breaks", 0));
     }
 
     public int getDailyTimeLimitMinutes() {

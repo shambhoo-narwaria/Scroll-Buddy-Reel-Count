@@ -56,7 +56,7 @@ public final class MindfulLogic {
         return isTargetAppForeground && !switchedAwayToNonShortTab;
     }
 
-    public static final int ROAM_ROUTINE_COUNT = 8;
+    public static final int ROAM_ROUTINE_COUNT = 9;
 
     // CuteBot v2 expression states
     public static final int EXPR_NEUTRAL = 0;
@@ -91,6 +91,7 @@ public final class MindfulLogic {
     public static final int MAX_DAILY_SNOOZES = 2;
     public static final int SNOOZE_1_REELS = 3;
     public static final int SNOOZE_2_REELS = 2;
+    public static final int NIGHT_SNOOZE_REELS = 2;
     public static final long SNOOZE_1_FAILSAFE_MS = 3 * 60_000L;
     public static final long SNOOZE_2_FAILSAFE_MS = 2 * 60_000L;
     public static final long SNOOZE_COOLDOWN_WALL_MS = 15 * 60_000L;
@@ -178,6 +179,60 @@ public final class MindfulLogic {
     }
 
     /**
+     * Late-night cooldown: waits until configured wake hour when between 15m and 9h away,
+     * otherwise falls back cleanly to 60 minutes.
+     */
+    public static long nightCooldownDurationMs(java.time.LocalDateTime now, int wakeHour) {
+        if (now == null) return 60 * 60_000L;
+        int safeWake = ((wakeHour % 24) + 24) % 24;
+        java.time.LocalDateTime target = now.toLocalDate().atTime(safeWake, 0);
+        if (!target.isAfter(now)) {
+            target = target.plusDays(1);
+        }
+        long diffMs = java.time.Duration.between(now, target).toMillis();
+        if (diffMs >= 15 * 60_000L && diffMs <= 9 * 60 * 60_000L) {
+            return diffMs;
+        }
+        return 60 * 60_000L;
+    }
+
+    /** Clamps configurable Snooze 1 reel grant to [1, 20] (default 3). */
+    public static int clampSnooze1Reels(int count) {
+        return count <= 0 ? SNOOZE_1_REELS : Math.max(1, Math.min(20, count));
+    }
+
+    /** Clamps configurable Snooze 2 reel grant to [1, 15] (default 2). */
+    public static int clampSnooze2Reels(int count) {
+        return count <= 0 ? SNOOZE_2_REELS : Math.max(1, Math.min(15, count));
+    }
+
+    /** Clamps configurable Night Snooze reel grant to [1, 10] (default 2). */
+    public static int clampNightSnoozeReels(int count) {
+        return count <= 0 ? NIGHT_SNOOZE_REELS : Math.max(1, Math.min(10, count));
+    }
+
+    /** Returns true if any limit was relaxed / increased (triggers full snooze & cooldown reset). */
+    public static boolean wasAnyLimitIncreased(
+            int oldDaily, int newDaily,
+            int oldIg, int newIg,
+            int oldYt, int newYt,
+            int oldTimeMin, int newTimeMin
+    ) {
+        if (newDaily > oldDaily) return true;
+        if (newIg > oldIg || (oldIg > 0 && newIg == 0)) return true;
+        if (newYt > oldYt || (oldYt > 0 && newYt == 0)) return true;
+        return newTimeMin > oldTimeMin || (oldTimeMin > 0 && newTimeMin == 0);
+    }
+
+    /** Returns true if yesterday went over limit while at least 1 Streak Freeze bridged the streak. */
+    public static boolean didFreezeSaveYesterday(List<DailyCount> days, LocalDate today, int limit, int freezesAvailable) {
+        if (freezesAvailable <= 0 || days == null || days.isEmpty()) return false;
+        Map<String, Integer> counts = totals(days);
+        Integer yesterday = counts.get(today.minusDays(1).toString());
+        return yesterday != null && yesterday >= Math.max(1, limit);
+    }
+
+    /**
      * Detects restless boredom-switching (Stage 1 Velocity Binge):
      * - Burst A: >= 5 swipes within 30s where consecutive gaps are < 4s
      * - Burst B: >= 10 transitions within 2 minutes (120s)
@@ -242,11 +297,16 @@ public final class MindfulLogic {
         return 3;
     }
 
-    /** Finite reel grant per snooze stage (3 reels -> 2 reels -> 0). */
-    public static int snoozeGrantReels(int snoozesUsedToday) {
-        if (snoozesUsedToday <= 0) return SNOOZE_1_REELS;
-        if (snoozesUsedToday == 1) return SNOOZE_2_REELS;
+    /** Finite reel grant per snooze stage using user-configured values. */
+    public static int snoozeGrantReels(int snoozesUsedToday, int snooze1Reels, int snooze2Reels) {
+        if (snoozesUsedToday <= 0) return clampSnooze1Reels(snooze1Reels);
+        if (snoozesUsedToday == 1) return clampSnooze2Reels(snooze2Reels);
         return 0;
+    }
+
+    /** Finite reel grant per snooze stage (default 3 reels -> 2 reels -> 0). */
+    public static int snoozeGrantReels(int snoozesUsedToday) {
+        return snoozeGrantReels(snoozesUsedToday, SNOOZE_1_REELS, SNOOZE_2_REELS);
     }
 
     /** Silent time failsafe ceiling for each snooze stage (3m -> 2m). */

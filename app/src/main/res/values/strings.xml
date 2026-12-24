@@ -75,4 +75,5 @@
     <string name="notification_channel_desc">Notifies you once per day when your combined Reels &amp; Shorts limit is reached.</string>
     <string name="notification_limit_title">Daily Scroll Limit Reached</string>
     <string name="notification_limit_body">You\'ve scrolled through %1$d Reels &amp; Shorts today (limit: %2$d). Consider taking a break!</string>
+    <string name="bot_energy_percent">Bot energy · %1$d%%</string>
 </resources>

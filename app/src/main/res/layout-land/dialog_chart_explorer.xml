@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@color/md_theme_background">
+    <include layout="@layout/chart_explorer_header" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:orientation="horizontal">
+        <com.scrollbuddy.app.ui.Interactive3DHistoryChartView android:id="@id/explorer_chart"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:layout_margin="8dp" android:contentDescription="3D chart. Rotate and zoom using the controls." />
+        <ScrollView android:layout_width="240dp" android:layout_height="match_parent">
+            <include layout="@layout/chart_explorer_panel" />
+        </ScrollView>
+    </LinearLayout>
+</LinearLayout>

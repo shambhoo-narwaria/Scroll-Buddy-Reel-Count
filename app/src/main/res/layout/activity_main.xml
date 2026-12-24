@@ -57,17 +57,10 @@
                     android:paddingTop="20dp"
                     android:paddingBottom="24dp">
 
-                    <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
+                    <TextView
                             android:id="@+id/tv_today_date"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="8dp"
                             android:background="@drawable/bg_hero_pill"
                             android:letterSpacing="0.06"
                             android:paddingHorizontal="12dp"
@@ -77,14 +70,24 @@
                             android:textStyle="bold"
                             tools:text="TODAY · DEC 16" />
 
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:baselineAligned="false"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
                         <TextView
                             android:id="@+id/tv_mindful_streak"
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="4dp"
                             android:background="@drawable/bg_hero_pill"
+                            android:gravity="center"
                             android:paddingHorizontal="10dp"
-                            android:paddingVertical="4dp"
+                            android:paddingVertical="6dp"
                             android:text="1d streak"
                             android:textColor="#FDE68A"
                             android:textSize="11sp"
@@ -92,12 +95,15 @@
 
                         <TextView
                             android:id="@+id/tv_bot_energy_pill"
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="4dp"
                             android:background="@drawable/bg_hero_pill"
+                            android:gravity="center"
                             android:paddingHorizontal="10dp"
-                            android:paddingVertical="4dp"
-                            android:text="⚡ 100%"
+                            android:paddingVertical="6dp"
+                            android:text="Bot energy · 100%"
                             android:textColor="#A7F3D0"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -183,6 +189,71 @@
                         android:textColor="#FFF8F3"
                         android:textSize="12sp"
                         android:textStyle="bold" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Next-Day Slip Recovery Banner (shown when a Streak Freeze bridged yesterday) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_slip_recovery"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:visibility="gone"
+                app:cardBackgroundColor="@color/surface_mint"
+                app:cardCornerRadius="24dp"
+                app:cardElevation="2dp"
+                app:strokeWidth="0dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/nunito"
+                        android:text="Fresh battery today"
+                        android:textColor="@color/md_theme_onSurface"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_slip_recovery_msg"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="One rough night doesn't erase your streak (Freeze active)."
+                        android:textColor="@color/md_theme_onSurfaceVariant"
+                        android:textSize="12.5sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_recovery_keep"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:text="Keep my goal"
+                            android:textSize="12sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_recovery_adjust"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:text="Adjust limit"
+                            android:textSize="12sp" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -1369,6 +1440,15 @@
                             android:text="Reset Today"
                             android:textSize="12sp" />
                     </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_custom_affirmation"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="My Value Reminder (Snooze 2 Typing)"
+                        android:textSize="12sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_clear_all_data"

@@ -95,6 +95,9 @@ public class CuteBotView extends View {
     private int cachedH = -1;
     private int currentMoodTier = 0;
     private int botStyle = PrefsHelper.BOT_STYLE_PEARL;
+    private boolean chargingDockMode = false;
+    private boolean finalReelFlag = false;
+    private boolean nightCapAuto = false;
 
     private boolean animationsActive = false;
 
@@ -366,6 +369,27 @@ public class CuteBotView extends View {
 
     public void clearBreathingOverride() {
         this.breathingOverride = -1f;
+        invalidate();
+    }
+
+    /** Shows a cozy violet charging dock pad beneath CuteBot during Stage 5 Cooldown. */
+    public void setChargingDockMode(boolean enabled) {
+        if (this.chargingDockMode == enabled) return;
+        this.chargingDockMode = enabled;
+        invalidate();
+    }
+
+    /** Shows a tiny coral flag beside CuteBot when on the final daily or extension clip. */
+    public void setFinalReelFlag(boolean enabled) {
+        if (this.finalReelFlag == enabled) return;
+        this.finalReelFlag = enabled;
+        invalidate();
+    }
+
+    /** Automatically overlays the cozy Sleep Cap during the configured night window. */
+    public void setNightCapAuto(boolean enabled) {
+        if (this.nightCapAuto == enabled) return;
+        this.nightCapAuto = enabled;
         invalidate();
     }
 
@@ -1043,6 +1067,41 @@ public class CuteBotView extends View {
             sleepyTextPaint.setAlpha(255);
             canvas.drawText("Yay!", cx, cy - bodyRadius * 1.22f, sleepyTextPaint);
         }
+
+        // 11. Stage 5 Charging Dock pad beneath CuteBot during Cooldown
+        if (chargingDockMode && minDim >= 56f) {
+            float dockW = bodyRadius * 1.32f;
+            float dockH = bodyRadius * 0.24f;
+            float dockY = cy + bodyRadius * 0.90f;
+            accentDetailPaint.setStyle(Paint.Style.FILL);
+            accentDetailPaint.setColor(0xFF4C1D95);
+            eyeRect.set(cx - dockW, dockY - dockH * 0.5f, cx + dockW, dockY + dockH * 0.5f);
+            canvas.drawRoundRect(eyeRect, dockH * 0.5f, dockH * 0.5f, accentDetailPaint);
+            float pulse = 0.55f + 0.45f * breathPhase;
+            accentDetailPaint.setColor(0xFFA78BFA);
+            accentDetailPaint.setAlpha((int) (140 + 110 * pulse));
+            canvas.drawCircle(cx, dockY, Math.max(2f, dockH * 0.28f), accentDetailPaint);
+            accentDetailPaint.setAlpha(255);
+        }
+
+        // 12. Final-Reel tiny coral flag badge (last daily or extension clip)
+        if (finalReelFlag && minDim >= 36f) {
+            float fx = cx + bodyRadius * 0.86f;
+            float fTop = cy - bodyRadius * 0.98f;
+            float fBot = cy - bodyRadius * 0.16f;
+            accentDetailPaint.setStyle(Paint.Style.STROKE);
+            accentDetailPaint.setStrokeWidth(Math.max(1.5f, bodyRadius * 0.07f));
+            accentDetailPaint.setColor(0xFFFECDD3);
+            canvas.drawLine(fx, fTop, fx, fBot, accentDetailPaint);
+            accentDetailPaint.setStyle(Paint.Style.FILL);
+            accentDetailPaint.setColor(0xFFF43F5E);
+            earPath.reset();
+            earPath.moveTo(fx, fTop);
+            earPath.lineTo(fx + bodyRadius * 0.48f, fTop + bodyRadius * 0.18f);
+            earPath.lineTo(fx, fTop + bodyRadius * 0.36f);
+            earPath.close();
+            canvas.drawPath(earPath, accentDetailPaint);
+        }
     }
 
     private void drawStyleBehind(Canvas c, float x, float y, float r) {
@@ -1123,7 +1182,7 @@ public class CuteBotView extends View {
             c.drawArc(mouthRect,185,170,false,ripplePaint);
             c.drawOval(x-r*1.10f,y-r*.12f,x-r*.83f,y+r*.37f,accentEarPaint);
             c.drawOval(x+r*.83f,y-r*.12f,x+r*1.10f,y+r*.37f,accentEarPaint);
-        } else if (accessory == 4) {
+        } else if (accessory == 4 || (accessory == 0 && nightCapAuto)) {
             mouthRect.set(x-r*.58f,y-r*1.22f,x+r*.58f,y-r*.72f);
             c.drawArc(mouthRect,180,180,true,accentEarPaint);
             c.drawCircle(x+r*.49f,y-r*.95f,r*.12f,sparklePaint);

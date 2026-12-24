@@ -456,9 +456,15 @@ public class MainActivity extends AppCompatActivity {
         });
 
         binding.btnCustomAlternative.setOnClickListener(v -> showCustomAlternativeDialog());
+        binding.btnCustomAffirmation.setOnClickListener(v -> showCustomAffirmationDialog());
         binding.btnResetToday.setOnClickListener(v -> showResetTodayDialog());
         binding.btnClearAllData.setOnClickListener(v -> showClearAllLocalDataDialog());
         binding.btnNightWindow.setOnClickListener(v -> showNightWindowDialog());
+        binding.btnRecoveryKeep.setOnClickListener(v -> binding.cardSlipRecovery.setVisibility(View.GONE));
+        binding.btnRecoveryAdjust.setOnClickListener(v -> {
+            binding.cardSlipRecovery.setVisibility(View.GONE);
+            showEditLimitDialog();
+        });
 
         binding.btnViewHistory.setOnClickListener(v ->
                 startActivity(new Intent(this, HistoryActivity.class)));
@@ -612,6 +618,17 @@ public class MainActivity extends AppCompatActivity {
                 : best >= 3 ? "First Mindful Day · 3-Day Streak"
                 : best >= 1 ? "First Mindful Day" : "Complete an under-limit day to earn your first badge";
         binding.tvMilestones.setText("Mindful milestones · ✨ " + spark + " Spark · ❄ " + freezes + " Freeze\n" + badges);
+        boolean freezeSaved = com.scrollbuddy.app.utils.MindfulLogic.didFreezeSaveYesterday(
+                records, LocalDate.now(), limit, freezes);
+        if (freezeSaved && binding.cardSlipRecovery.getTag() == null) {
+            binding.tvSlipRecoveryMsg.setText(String.format(Locale.getDefault(),
+                    "One rough night doesn't erase your %d-day streak (Freeze bridged yesterday).", streak));
+            binding.btnRecoveryKeep.setText("Keep " + limit + "-clip goal");
+            binding.cardSlipRecovery.setVisibility(View.VISIBLE);
+            binding.cardSlipRecovery.setTag(Boolean.TRUE);
+        } else if (!freezeSaved) {
+            binding.cardSlipRecovery.setVisibility(View.GONE);
+        }
         if (streak >= 3 && binding.tvMindfulStreak.getTag() == null) {
             binding.tvMindfulStreak.setTag(Boolean.TRUE);
             binding.cuteBotDashboard.reactToTap();
@@ -641,6 +658,33 @@ public class MainActivity extends AppCompatActivity {
                     String text = et.getText() != null ? et.getText().toString().trim() : "";
                     prefsHelper.setCustomAlternative(text);
                     Toast.makeText(this, "Saved your break activity", Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    private void showCustomAffirmationDialog() {
+        TextInputLayout til = new TextInputLayout(this);
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        til.setPadding(pad, pad / 2, pad, 0);
+        til.setHint("25–45 chars (e.g. I protect my focus and rest)");
+
+        TextInputEditText et = new TextInputEditText(this);
+        et.setText(prefsHelper.getAffirmationPhrase());
+        til.addView(et);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("My Value Reminder")
+                .setMessage("Typed during Snooze 2 Mode A to break autopilot scrolling.")
+                .setView(til)
+                .setNegativeButton(R.string.cancel, null)
+                .setNeutralButton("Default", (d, w) -> {
+                    prefsHelper.setAffirmationPhrase("");
+                    Toast.makeText(this, "Reset to default reminder", Toast.LENGTH_SHORT).show();
+                })
+                .setPositiveButton(R.string.save, (d, w) -> {
+                    String text = et.getText() != null ? et.getText().toString().trim() : "";
+                    prefsHelper.setAffirmationPhrase(text);
+                    Toast.makeText(this, "Saved your value reminder", Toast.LENGTH_SHORT).show();
                 })
                 .show();
     }
@@ -785,7 +829,7 @@ public class MainActivity extends AppCompatActivity {
         binding.cuteBotCompanionStage.setLimitProgress(ratio);
         int hour = java.time.LocalTime.now().getHour();
         int energy = prefsHelper.getBotEnergy(AppDatabase.getTodayDateString());
-        binding.tvBotEnergyPill.setText("⚡ " + energy + "%");
+        binding.tvBotEnergyPill.setText(getString(R.string.bot_energy_percent, energy));
         binding.tvBotEnergyPill.setTextColor(energy <= 40 ? 0xFFFCA5A5 : energy <= 70 ? 0xFFFDE68A : 0xFFA7F3D0);
         int expr = energy <= 40
                 ? com.scrollbuddy.app.utils.MindfulLogic.EXPR_SLEEPY
@@ -890,17 +934,27 @@ public class MainActivity extends AppCompatActivity {
         TextInputEditText etIgLimit = dialogView.findViewById(R.id.et_ig_limit);
         TextInputEditText etYtLimit = dialogView.findViewById(R.id.et_yt_limit);
         TextInputEditText etTimeLimit = dialogView.findViewById(R.id.et_time_limit_min);
+        TextInputEditText etSnooze1 = dialogView.findViewById(R.id.et_snooze1_reels);
+        TextInputEditText etSnooze2 = dialogView.findViewById(R.id.et_snooze2_reels);
+        TextInputEditText etNightSnooze = dialogView.findViewById(R.id.et_night_snooze_reels);
 
         Chip chip25 = dialogView.findViewById(R.id.chip_preset_25);
         Chip chip50 = dialogView.findViewById(R.id.chip_preset_50);
         Chip chip75 = dialogView.findViewById(R.id.chip_preset_75);
         Chip chip100 = dialogView.findViewById(R.id.chip_preset_100);
 
-        int currentLimit = prefsHelper.getDailyLimit();
-        editText.setText(String.valueOf(currentLimit));
-        etIgLimit.setText(String.valueOf(prefsHelper.getInstagramLimit()));
-        etYtLimit.setText(String.valueOf(prefsHelper.getYoutubeLimit()));
-        etTimeLimit.setText(String.valueOf(prefsHelper.getDailyTimeLimitMinutes()));
+        final int oldDaily = prefsHelper.getDailyLimit();
+        final int oldIg = prefsHelper.getInstagramLimit();
+        final int oldYt = prefsHelper.getYoutubeLimit();
+        final int oldTime = prefsHelper.getDailyTimeLimitMinutes();
+
+        editText.setText(String.valueOf(oldDaily));
+        etIgLimit.setText(String.valueOf(oldIg));
+        etYtLimit.setText(String.valueOf(oldYt));
+        etTimeLimit.setText(String.valueOf(oldTime));
+        etSnooze1.setText(String.valueOf(prefsHelper.getSnooze1Reels()));
+        etSnooze2.setText(String.valueOf(prefsHelper.getSnooze2Reels()));
+        etNightSnooze.setText(String.valueOf(prefsHelper.getNightSnoozeReels()));
         if (editText.getText() != null) {
             editText.setSelection(editText.getText().length());
         }
@@ -940,16 +994,41 @@ public class MainActivity extends AppCompatActivity {
                     return;
                 }
                 prefsHelper.setDailyLimit(newLimit);
+                int newIg = oldIg;
+                int newYt = oldYt;
+                int newTime = oldTime;
                 try {
                     String igRaw = etIgLimit.getText() != null ? etIgLimit.getText().toString().trim() : "0";
                     String ytRaw = etYtLimit.getText() != null ? etYtLimit.getText().toString().trim() : "0";
                     String timeRaw = etTimeLimit.getText() != null ? etTimeLimit.getText().toString().trim() : "0";
-                    prefsHelper.setInstagramLimit(igRaw.isEmpty() ? 0 : Integer.parseInt(igRaw));
-                    prefsHelper.setYoutubeLimit(ytRaw.isEmpty() ? 0 : Integer.parseInt(ytRaw));
-                    prefsHelper.setDailyTimeLimitMinutes(timeRaw.isEmpty() ? 0 : Integer.parseInt(timeRaw));
+                    newIg = igRaw.isEmpty() ? 0 : Math.max(0, Integer.parseInt(igRaw));
+                    newYt = ytRaw.isEmpty() ? 0 : Math.max(0, Integer.parseInt(ytRaw));
+                    newTime = timeRaw.isEmpty() ? 0 : Math.max(0, Integer.parseInt(timeRaw));
+                    prefsHelper.setInstagramLimit(newIg);
+                    prefsHelper.setYoutubeLimit(newYt);
+                    prefsHelper.setDailyTimeLimitMinutes(newTime);
                 } catch (NumberFormatException ignored) {
                 }
-                if (currentTotalCount < newLimit) {
+                try {
+                    String s1Raw = etSnooze1.getText() != null ? etSnooze1.getText().toString().trim() : "";
+                    String s2Raw = etSnooze2.getText() != null ? etSnooze2.getText().toString().trim() : "";
+                    String nsRaw = etNightSnooze.getText() != null ? etNightSnooze.getText().toString().trim() : "";
+                    if (!s1Raw.isEmpty()) prefsHelper.setSnooze1Reels(Integer.parseInt(s1Raw));
+                    if (!s2Raw.isEmpty()) prefsHelper.setSnooze2Reels(Integer.parseInt(s2Raw));
+                    if (!nsRaw.isEmpty()) prefsHelper.setNightSnoozeReels(Integer.parseInt(nsRaw));
+                } catch (NumberFormatException ignored) {
+                }
+                boolean increased = com.scrollbuddy.app.utils.MindfulLogic.wasAnyLimitIncreased(
+                        oldDaily, newLimit, oldIg, newIg, oldYt, newYt, oldTime, newTime);
+                if (increased) {
+                    prefsHelper.resetSnoozeAndCooldownState(
+                            AppDatabase.getTodayDateString(),
+                            prefsHelper.getLogicalDayKey(),
+                            prefsHelper.getCurrentNightWindowKey());
+                    prefsHelper.bumpResetVersion();
+                    FloatingOverlayService.hideLimitShield(this);
+                    Toast.makeText(this, "Limit increased · snoozes & cooldown reset ✨", Toast.LENGTH_SHORT).show();
+                } else if (currentTotalCount < newLimit) {
                     prefsHelper.setLastNotifiedDate("");
                     FloatingOverlayService.hideLimitShield(this);
                 }

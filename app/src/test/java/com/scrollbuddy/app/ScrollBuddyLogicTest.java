@@ -147,7 +147,8 @@ public class ScrollBuddyLogicTest {
         assertEquals(5, MindfulLogic.nextRoamingRoutine(4));
         assertEquals(6, MindfulLogic.nextRoamingRoutine(5));
         assertEquals(7, MindfulLogic.nextRoamingRoutine(6));
-        assertEquals(0, MindfulLogic.nextRoamingRoutine(7));
+        assertEquals(8, MindfulLogic.nextRoamingRoutine(7));
+        assertEquals(0, MindfulLogic.nextRoamingRoutine(8));
 
         // Screen 2400px tall, top inset 100px, bottom safe margin 350px, bot 180px -> maxY = 1870
         assertEquals(100, MindfulLogic.clampRoamingY(20, 180, 2400, 100, 350));
@@ -396,5 +397,44 @@ public class ScrollBuddyLogicTest {
         String elevenPmPrev = MindfulLogic.nightWindowKey(java.time.LocalDateTime.of(2026, 12, 20, 23, 30), 23, 6);
         assertEquals(elevenPmPrev, beforeFive);
         assertEquals(elevenPmPrev, afterFive);
+    }
+
+    @Test
+    public void configurableSnoozes_limitIncreaseReset_nightCooldown_andSlipRecoveryWork() {
+        // Configurable snooze grants & clamping
+        assertEquals(3, MindfulLogic.clampSnooze1Reels(0));
+        assertEquals(8, MindfulLogic.clampSnooze1Reels(8));
+        assertEquals(20, MindfulLogic.clampSnooze1Reels(99));
+        assertEquals(2, MindfulLogic.clampSnooze2Reels(0));
+        assertEquals(5, MindfulLogic.clampSnooze2Reels(5));
+        assertEquals(15, MindfulLogic.clampSnooze2Reels(40));
+        assertEquals(2, MindfulLogic.clampNightSnoozeReels(0));
+        assertEquals(10, MindfulLogic.clampNightSnoozeReels(25));
+        assertEquals(7, MindfulLogic.snoozeGrantReels(0, 7, 4));
+        assertEquals(4, MindfulLogic.snoozeGrantReels(1, 7, 4));
+        assertEquals(0, MindfulLogic.snoozeGrantReels(2, 7, 4));
+
+        // Limit-increase detection triggers full snooze & cooldown reset
+        assertTrue(MindfulLogic.wasAnyLimitIncreased(15, 25, 0, 0, 0, 0, 0, 0));
+        assertTrue(MindfulLogic.wasAnyLimitIncreased(15, 15, 10, 20, 0, 0, 0, 0));
+        assertTrue(MindfulLogic.wasAnyLimitIncreased(15, 15, 10, 0, 0, 0, 0, 0)); // disabled per-app cap
+        assertTrue(MindfulLogic.wasAnyLimitIncreased(15, 15, 0, 0, 0, 0, 15, 30));
+        assertFalse(MindfulLogic.wasAnyLimitIncreased(20, 15, 10, 5, 0, 0, 30, 15));
+        assertFalse(MindfulLogic.wasAnyLimitIncreased(15, 15, 10, 10, 0, 0, 20, 20));
+
+        // Night cooldown: 23:30 with 06:00 wake -> 6.5h; 05:55 -> <15m so falls back to 60m
+        assertEquals(390 * 60_000L, MindfulLogic.nightCooldownDurationMs(
+                java.time.LocalDateTime.of(2026, 12, 22, 23, 30), 6));
+        assertEquals(60 * 60_000L, MindfulLogic.nightCooldownDurationMs(
+                java.time.LocalDateTime.of(2026, 12, 23, 5, 55), 6));
+
+        // Next-day slip recovery banner detects when a freeze bridged yesterday
+        var days = Arrays.asList(
+                new DailyCount("2026-12-22", 2, 1),
+                new DailyCount("2026-12-21", 20, 0)
+        );
+        assertTrue(MindfulLogic.didFreezeSaveYesterday(days, LocalDate.parse("2026-12-22"), 15, 1));
+        assertFalse(MindfulLogic.didFreezeSaveYesterday(days, LocalDate.parse("2026-12-22"), 15, 0));
+        assertFalse(MindfulLogic.didFreezeSaveYesterday(days, LocalDate.parse("2026-12-22"), 25, 1));
     }
 }

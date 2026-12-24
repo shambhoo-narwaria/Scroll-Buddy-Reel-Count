@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:layout_marginTop="14dp" app:cardBackgroundColor="@color/md_theme_surface"
+    app:cardCornerRadius="24dp" app:strokeWidth="0dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="18dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Patterns &amp; next steps" android:textSize="18sp" android:textStyle="bold"
+            android:textColor="@color/md_theme_onSurface" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Last 7 completed days · recorded days only" android:textSize="12sp"
+            android:textColor="@color/md_theme_onSurfaceVariant" />
+        <TextView android:id="@+id/tv_pattern_typical" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="12dp" android:textSize="14sp"
+            android:textColor="@color/md_theme_onSurface" />
+        <TextView android:id="@+id/tv_pattern_limit" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp" android:textSize="14sp"
+            android:textColor="@color/md_theme_onSurface" />
+        <TextView android:id="@+id/tv_pattern_platform" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp" android:textSize="14sp"
+            android:textColor="@color/md_theme_onSurface" />
+        <TextView android:id="@+id/tv_pattern_time" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp" android:textSize="14sp"
+            android:textColor="@color/md_theme_onSurface" />
+        <TextView android:id="@+id/tv_pattern_weekdays" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp" android:textSize="14sp"
+            android:textColor="@color/md_theme_onSurface" />
+        <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="14dp"
+            android:background="@color/md_theme_outlineVariant" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Your 7-day experiment" android:textStyle="bold" android:textSize="16sp"
+            android:textColor="@color/md_theme_onSurface" />
+        <TextView android:id="@+id/tv_experiment_status" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textSize="14sp"
+            android:textColor="@color/md_theme_onSurfaceVariant" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/btn_experiment"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            android:text="Plan an experiment" />
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

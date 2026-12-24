@@ -564,7 +564,12 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             lastInstagramIndex = -1;
             lastYoutubeIndex = -1;
             lastYoutubeSignature = "";
+            lastRapidNudgeTime = 0L;
+            lastClipStartElapsedMs = 0L;
+            recentScrollTimestamps.clear();
             youtubeTracker.reset();
+            if (mainHandler != null) mainHandler.removeCallbacks(finalClipFailsafeRunnable);
+            refreshCachedTodayCount();
             if (isShieldCurrentlyShown) {
                 isShieldCurrentlyShown = false;
                 FloatingOverlayService.hideLimitShield(this);
@@ -1568,13 +1573,16 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             lastRapidNudgeTime = now;
             prefsHelper.recordBurstActiveNow(System.currentTimeMillis());
             com.scrollbuddy.app.utils.HapticHelper.vibrateLowTick(this, prefsHelper, 0.6f);
-            mainHandler.post(() -> FloatingOverlayService.showMicroBubble(
+            mainHandler.post(() -> FloatingOverlayService.triggerBurstInterrupt(
                     getApplicationContext(), "Fast-forwarding clips — anything worth watching?"));
         }
 
         int appLimit = isInstagram ? prefsHelper.getInstagramLimit() : prefsHelper.getYoutubeLimit();
         int appCount = isInstagram ? cachedIgCount : cachedYtCount;
-        // Fire shield cleanly on the swipe PAST the final budgeted reel (total > limit)
+        int timeLimitMin = prefsHelper.getDailyTimeLimitMinutes();
+        int watchedSec = prefsHelper.getWatchSeconds(today);
+        boolean hitTimeLimit = timeLimitMin > 0 && watchedSec >= (timeLimitMin * 60);
+        // Fire shield cleanly on the swipe PAST the final budgeted reel (total > limit) or watch-time cap
         boolean hitAppLimit = appLimit > 0 && appCount > appLimit;
         boolean hitCombinedLimit = dailyLimit > 0 && total > dailyLimit;
 
@@ -1586,24 +1594,26 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             }
         }
 
-        if (hitAppLimit || hitCombinedLimit) {
-            // Finite micro-snooze countdown: consume 1 granted reel per swipe!
-            if (prefsHelper.isSnoozeActive()) {
-                int remaining = prefsHelper.consumeSnoozeReel();
+        // The current clip is included in the grant. Consume it when swiping away.
+        if (prefsHelper.isSnoozeActive()) {
+            int remaining = prefsHelper.consumeSnoozeReel();
+            if (remaining > 0) {
                 if (remaining == 1) {
-                    // Good Vibrations 100-100-100ms final-reel primer!
                     com.scrollbuddy.app.utils.HapticHelper.vibrateFinalReelDoublePulse(this, prefsHelper);
                     mainHandler.post(() -> FloatingOverlayService.showMicroBubble(
-                            getApplicationContext(), "Last Reel — shield up next swipe!"));
-                    return;
+                            getApplicationContext(), "Last clip · Shield on next swipe"));
                 }
-                if (remaining > 0) {
-                    return;
-                }
-                // Extra reels used up — clear time snooze & veil so shield pops right back up!
-                prefsHelper.setLimitShieldSnoozeUntil(0L);
-                prefsHelper.setActiveVeilMode(0);
+                return;
             }
+            prefsHelper.setLimitShieldSnoozeUntil(0L);
+            prefsHelper.setActiveVeilMode(0);
+            if (prefsHelper.isFocusOrBedtimeActiveNow()) {
+                mainHandler.post(() -> triggerShieldImmediatelyIfBlocked(isInstagram));
+                return;
+            }
+        }
+
+        if (hitTimeLimit || hitAppLimit || hitCombinedLimit) {
             if (prefsHelper.isLimitShieldEnabled()
                     && PermissionHelper.canDrawOverlays(this)
                     && System.currentTimeMillis() >= prefsHelper.getLimitShieldSnoozeUntil()) {
