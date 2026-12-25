@@ -10,3 +10,5 @@
 .cxx
 index.html
 ScrollBuddy_Implementation_Specification.md
+*.jks
+*.keystore

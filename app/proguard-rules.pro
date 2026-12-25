@@ -1,13 +1,8 @@
 # Keep Room entities, DAOs, and Database
 -keep class com.scrollbuddy.app.data.** { *; }
 
-# Keep custom XML-inflated views
--keep public class com.scrollbuddy.app.ui.CuteBotView {
-    public <init>(android.content.Context);
-    public <init>(android.content.Context, android.util.AttributeSet);
-    public <init>(android.content.Context, android.util.AttributeSet, int);
-}
--keep public class com.scrollbuddy.app.ui.WeeklyBarChartView {
+# Keep all custom XML-inflated views
+-keep public class com.scrollbuddy.app.ui.** extends android.view.View {
     public <init>(android.content.Context);
     public <init>(android.content.Context, android.util.AttributeSet);
     public <init>(android.content.Context, android.util.AttributeSet, int);
