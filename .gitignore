@@ -8,7 +8,7 @@
 /captures
 .externalNativeBuild
 .cxx
-index.html
-ScrollBuddy_Implementation_Specification.md
+/index.html
+/ScrollBuddy_Implementation_Specification.md
 *.jks
 *.keystore

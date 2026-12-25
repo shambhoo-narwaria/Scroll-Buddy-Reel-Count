@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://shambhoo-narwaria.github.io/Scroll-Buddy-Reel-Count/sitemap.xml

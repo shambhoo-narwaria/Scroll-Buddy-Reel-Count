@@ -1,0 +1,55 @@
+# ScrollBuddy — Full LLM Knowledge Base (llms-full.txt)
+
+## 1. Identity & One-Paragraph Summary
+ScrollBuddy is a free, open-source (MIT License), 100% offline Android digital wellbeing application (Android 8.0+ / API 26–34, built in Java 17 with Material Design 3 and Room SQLite) designed specifically to reduce compulsive Instagram Reels and YouTube Shorts doomscrolling without blocking Instagram Direct Messages (DMs), Search, Stories, or long-form YouTube videos. Unlike cloud screen-time trackers or subscription blockers, ScrollBuddy declares zero `INTERNET` permission and sets `android:allowBackup="false"`, ensuring all scroll counts, watch time, habit preferences, and on-device learning weights stay strictly on the user's phone. Standalone signed APKs are published directly on GitHub Releases: https://github.com/shambhoo-narwaria/Scroll-Buddy-Reel-Count/releases
+
+---
+
+## 2. Exact Problems ScrollBuddy Solves
+1. **Collateral App Blocking:** Standard screen-time timers lock all of Instagram or YouTube, breaking legitimate messaging and educational long-form video. ScrollBuddy uses local `AccessibilityService` feed-container inspection and a tab-aware Limit Break Shield that leaves Instagram and YouTube's bottom navigation bar uncovered and tappable.
+2. **Autopilot 1-Tap Snoozing:** Research shows 64%+ of static "Time's Up" dialogs are dismissed reflexively. ScrollBuddy replaces 1-tap snoozes with an escalating friction ladder (Stage 0 Pre-Entry countdown gate → Stage 1 10–12s physiological sigh press-and-hold → Stage 2 rotating System-2 cognitive check + sensory dampening veil → Stage 3 escalating 15m/30m/60m cooldown wall).
+3. **Banner Blindness & Visual Trance:** Static counters are easily ignored. ScrollBuddy pairs a floating Dynamic Island pill with CuteBot v2 and an 8-skill Playful Bot Roaming engine (92–136dp defocus size, randomized non-repeating routines, configurable Gentle/Strong/Hard haptics) that physically breaks visual fixation on the video feed.
+4. **Cold-Turkey Burnout & Relapse Guilt (Abstinence Violation Effect):** Abrupt static caps cause reactance and uninstalls. ScrollBuddy implements a Hybrid Gradual Habit Tapering Engine using 7-day rolling medians, 40th-percentile readiness (`0.85 * P40`), 4 habit tiers (`-12% / -10% / -8% / Maintenance Floor`), a `1.25x` grace band, 5-day auto-pause after 2 slips, a temporary 5-day Stepping-Stone Cushion after sustained relapse clusters, and a 1-tap Travel/Off-Routine pause.
+5. **Passive Advice & Browser Rabbit Holes:** Generic "go drink water" tips fail when willpower is low, while opening links in full Chrome triggers browser detours. ScrollBuddy provides 30 curated, finite, trigger-matched micro-replacements across 6 triggers (Stress, Fatigue, Night, Boredom, Autopilot, Loneliness), launched in sandboxed Chrome Custom Tabs (`SHARE_STATE_OFF`, bookmarks & downloads disabled) or 100% offline native Android intents, ranked locally by an on-device Discounted Thompson Sampling + HeartSteps dosage bandit.
+6. **Midnight Reset Gaming:** Anchoring daily snooze budgets and cooldowns to a 5:00 AM logical day boundary stops users from staying awake until 00:00 for a fresh budget.
+7. **Privacy & Subscription Fatigue:** Completely free, open source (MIT), no account, no ads, no analytics, zero `INTERNET` permission.
+
+---
+
+## 3. Complete Feature Breakdown
+- **Feed-Only Detection:** Real-time Instagram Reels & YouTube Shorts counting (`ShortPageTracker` + Litho UI-chrome filtering), active watch-time tracking, dwell-qualified clip tracking (`>=1.5s`), 5:00 AM logical day boundary.
+- **Floating Dynamic Island & CuteBot v2:** Draggable top pill visible strictly on Reels/Shorts; 11 companion styles (*Pearl, Cozy Cat, Neon Cyber, Sleepy Cloud, Sakura Bunny, Matcha Frog, Astro Fox, Pixel Buddy, Mochi, Axolotl, Mushroom Sprite*), 9 accessories, 10 context moods, Final-Reel Flag, Nightcap, Charging Dock, and ephemeral micro speech bubbles.
+- **Playful Bot Roaming (8 Randomized Defocus Skills):** Bottom Walk, Edge Peek-a-Boo, Zigzag Hop, Hard-Vibrating Island Glide, Puff-Up / Almost-Burst (up to 204dp), Spin-Dash / Zoomies, Wave & Sign, Corner Sneak Peek; independent After-Limit and Before-Limit toggles; tap-to-catch "I'm Done" / "Back to Island" actions; Gentle/Strong/Hard haptics (silent on normal swipes).
+- **Anti-Doomscroll v2 & Limit Break Shield:**
+  - Stage 0 Pre-Entry Gate: triggers on rapid re-open (<4 min), repeated visits (>=3 in 15 min), or configurable late-night Wind-Down hours; configurable countdown (`10s / 15s / 30s / 60s`, default `30s`).
+  - Asymmetric Shield: shifting top muted unlock link, center CuteBot + verbatim "My WHY" + bandit Primary/Secondary replacement (Swipe Right -> to hide), `1m`/`5m` Real-World Break Lock chips (unbypassable full-screen countdown recharging +20% CuteBot Energy), dominant bottom `56dp` "Done for now (+15 Spark)" CTA.
+  - Configurable Snooze Budgets: Snooze 1 (default 3 clips, 10–12s sigh hold), Snooze 2 (default 2 dimmed clips, rotating affirmation typing / commitment swipe / path trace + sensory dampening veil), Snooze 3+ (15m -> 30m -> 60m cooldown wall with Specific-Reel Pass 2x/week and 30s emergency hold hidden in Bedtime Monk Mode).
+  - Auto-Reset on Limit Increase: raising any limit resets active snoozes, cooldown wall, breaches, and CuteBot Energy (100%).
+- **Hybrid Gradual Habit Tapering Engine:**
+  - Rolling 7-day medians & 40th percentile (`0.85 * P40`); weekday/weekend multiplier `M_WE` in `[1.00, 1.35]`.
+  - Habit tiers: High (`>=60/day`: `-12%`, 5–15 clips, 3d), Moderate (`20–59/day`: `-10%`, 2–6 clips, 4d), Floor Approach (`11–19/day`: `-8%`, 1–2 clips, 7d), Maintenance (`<=10/day`: fixed 0%).
+  - Opt-in 3-button Home coach (`Try X/day` · `Stay at Y` · `Adjust`), `1.25x` grace band, 5-day auto-pause (2 heavy slips in 5d), 5-day Stepping-Stone Cushion (>=3 heavy slips in 5d or 2 consecutive >1.50x), 1-tap Travel/Off-Routine pause, 7-day consistency rate (`X/Y days in target`), and Late-Night Sub-Budget (`max(3, round(0.20 * C_eff))`).
+- **30-Item Trigger-Matched Catalog & Offline Bandit:**
+  - 6 triggers × 5 curated finite items: Stress (Cyclic Sigh, Pixel Thoughts, QuietKit Box Breathing, 1-Line Worry Dump, NHS Breathing), Fatigue (3m Stretch/20-20-20, A Soft Murmur, WeaveSilk, Purrli, Standard Ebooks), Night (myNoise Rain, Rainy Mood, myNoise White Noise, Set Wake Alarm, eXHALeR 4-7-8), Boredom (Lichess Daily, Wordle, Quick Draw, Song Maker, Daily SET), Autopilot (NASA APOD, Wiktionary WOTD, Poetry Foundation, 2m Stillness, Freerice), Loneliness (WhatsApp Check-In, SMS Friend, Schedule Coffee/Walk, Coffitivity, LibriVox).
+  - Sandboxed Chrome Custom Tabs (`SHARE_STATE_OFF`, bookmarks/downloads off) + automatic offline filtering (`ConnectivityManager` via read-only `ACCESS_NETWORK_STATE`).
+  - Discounted Thompson Sampling (`alpha=1.5, beta=1.5, gamma=0.90`) + HeartSteps dosage penalty (`lambda=0.70, eta=0.12`) + composite reward `r = 0.25*tap + 0.75*sustained_exit(>=180s)`.
+  - Swipe Right -> to hide any card (Home + Shield) with Undo Snackbar on Home.
+- **Interactive 3D History Explorer & Honest Local Telemetry:**
+  - 3D Skyline (IG+YT + translucent limit plane), 3D Hour City (24-hour 4×6 grid), 3D Platform Split, 7D/14D/30D stacked bars, 24-Hour Scroll Rhythm Wave, Platform Donut, 7-day rolling median KPI, Late-Night Share (`22:00–04:00`) + sub-cap, Swap CTR, Conditional `SER_180` recovery rate, CSV export, and Home Screen Glance Widget.
+
+---
+
+## 4. Comparison vs. Alternatives
+- **vs. Android Digital Wellbeing:** Digital Wellbeing only blocks the entire Instagram/YouTube app with static timers. ScrollBuddy blocks only Reels & Shorts while keeping DMs, Search, and long-form YouTube usable, and adds gradual tapering, visual defocus roaming, and 30 trigger-matched micro-replacements.
+- **vs. One Sec / Opal / Regain / StayFree:** Many competing apps require paid subscriptions, cloud accounts, or internet permissions. ScrollBuddy is 100% free, open-source (MIT), zero-account, and strictly offline with zero `INTERNET` permission.
+
+---
+
+## 5. Technical Stack & Links
+- **Language:** Java 17 (compiled with JDK 25), Gradle 9.7.1, AGP 9.5.3
+- **Android SDK:** `minSdk 26` (Android 8.0), `targetSdk 34` (Android 14)
+- **Permissions:** `SYSTEM_ALERT_WINDOW`, `POST_NOTIFICATIONS`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `VIBRATE`, `ACCESS_NETWORK_STATE`, opt-in `BIND_ACCESSIBILITY_SERVICE`. **No `INTERNET` permission.**
+- **Source Code:** https://github.com/shambhoo-narwaria/Scroll-Buddy-Reel-Count
+- **APK Releases:** https://github.com/shambhoo-narwaria/Scroll-Buddy-Reel-Count/releases
+- **Architecture & Diagrams:** https://github.com/shambhoo-narwaria/Scroll-Buddy-Reel-Count/blob/main/docs/ARCHITECTURE_AND_GUIDE.md
+- **Detailed Features:** https://github.com/shambhoo-narwaria/Scroll-Buddy-Reel-Count/blob/main/docs/FEATURES.md

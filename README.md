@@ -9,9 +9,10 @@
 > **ScrollBuddy** is a free, open-source, **100% offline Android digital wellbeing companion** with a floating Dynamic Island counter, an expressive roaming mascot (**CuteBot v2**), escalating anti-doomscroll friction, a **Hybrid Gradual Habit Tapering Engine**, and **30 trigger-matched micro-replacements** ranked by an on-device learning bandit.
 
 - **Download Standalone APK:** [GitHub Releases](https://github.com/shambhoo-narwaria/Scroll-Buddy-Reel-Count/releases)
+- **Web Overview (SEO / Schema.org):** [GitHub Pages Site](https://shambhoo-narwaria.github.io/Scroll-Buddy-Reel-Count/)
 - **Full Visual Architecture, Flow Diagrams & FAQ:** [docs/ARCHITECTURE_AND_GUIDE.md](docs/ARCHITECTURE_AND_GUIDE.md)
-- **Feature & Use-Case Catalog:** [docs/FEATURES.md](docs/FEATURES.md)
-- **AI / LLM Index:** [llms.txt](llms.txt)
+- **Exhaustive Feature-by-Feature Reference:** [docs/FEATURES.md](docs/FEATURES.md)
+- **AI / LLM Search Indexes:** [llms.txt](llms.txt) · [llms-full.txt](llms-full.txt)
 
 ---
 
