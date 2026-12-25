@@ -57,6 +57,7 @@ public class MainActivity extends AppCompatActivity {
     private int replacementShuffleOffset = 0;
     private String selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_ALL;
     private int currentTabNavId = R.id.nav_home;
+    private com.scrollbuddy.app.utils.ReplacementBandit replacementBandit;
     private List<DailyCount> streakRecords;
     private boolean isUpdatingSwitches = false;
     private boolean askedNotificationOnce = false;
@@ -202,8 +203,16 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         if (prefsHelper.settlePendingExit(System.currentTimeMillis(), false)) {
+            String[] pendingRep = prefsHelper.consumePendingReplacementTap();
+            if (pendingRep != null && replacementBandit != null) {
+                replacementBandit.recordOutcome(pendingRep[0], pendingRep[1], true, true);
+                if (pendingRep.length > 3 && "1".equals(pendingRep[3])) {
+                    prefsHelper.recordReplacementSustainedExit();
+                }
+            }
             Toast.makeText(this, "+15 Mindful Exit Spark earned! ✨", Toast.LENGTH_SHORT).show();
         }
+        renderReplacementItems();
         uiHandler.removeCallbacks(breakStatus);
         uiHandler.post(breakStatus);
         setupDateHeader();
@@ -503,6 +512,15 @@ public class MainActivity extends AppCompatActivity {
 
         binding.btnCustomAlternative.setOnClickListener(v -> showCustomAlternativeDialog());
         binding.btnCustomAffirmation.setOnClickListener(v -> showCustomAffirmationDialog());
+        binding.btnMyWhy.setOnClickListener(v -> showMyWhyDialog());
+        binding.switchOffRoutinePause.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (isUpdatingSwitches) return;
+            prefsHelper.setOffRoutinePausedToday(AppDatabase.getTodayDateString(), isChecked);
+            if (streakRecords != null) updateMindfulStreak(streakRecords);
+            Toast.makeText(this, isChecked
+                    ? "Paused taper & slip tracking for today"
+                    : "Resumed normal habit tracking", Toast.LENGTH_SHORT).show();
+        });
         binding.btnResetToday.setOnClickListener(v -> showResetTodayDialog());
         binding.btnClearAllData.setOnClickListener(v -> showClearAllLocalDataDialog());
         binding.btnNightWindow.setOnClickListener(v -> showNightWindowDialog());
@@ -523,6 +541,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setupReplacementHub() {
+        replacementBandit = new com.scrollbuddy.app.utils.ReplacementBandit(this);
         binding.btnShuffleReplacements.setOnClickListener(v -> {
             replacementShuffleOffset += 3;
             renderReplacementItems();
@@ -530,16 +549,18 @@ public class MainActivity extends AppCompatActivity {
         binding.chipGroupReplacementCat.setOnCheckedStateChangeListener((group, checkedIds) -> {
             if (checkedIds == null || checkedIds.isEmpty()) return;
             int id = checkedIds.get(0);
-            if (id == R.id.chip_rep_learn) {
-                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_LEARN;
-            } else if (id == R.id.chip_rep_read) {
-                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_READ;
-            } else if (id == R.id.chip_rep_calm) {
-                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_CALM;
-            } else if (id == R.id.chip_rep_move) {
-                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_MOVE;
-            } else if (id == R.id.chip_rep_connect) {
-                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_CONNECT;
+            if (id == R.id.chip_rep_stress) {
+                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_STRESS;
+            } else if (id == R.id.chip_rep_fatigue) {
+                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_FATIGUE;
+            } else if (id == R.id.chip_rep_night) {
+                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_NIGHT;
+            } else if (id == R.id.chip_rep_boredom) {
+                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_BOREDOM;
+            } else if (id == R.id.chip_rep_autopilot) {
+                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_AUTOPILOT;
+            } else if (id == R.id.chip_rep_loneliness) {
+                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_LONELINESS;
             } else {
                 selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_ALL;
             }
@@ -552,8 +573,14 @@ public class MainActivity extends AppCompatActivity {
     private void renderReplacementItems() {
         android.widget.LinearLayout container = binding.layoutReplacementItems;
         container.removeAllViews();
-        List<com.scrollbuddy.app.utils.ReplacementCatalog.Item> pool =
-                com.scrollbuddy.app.utils.ReplacementCatalog.getByCategory(selectedReplacementCategory);
+        boolean online = com.scrollbuddy.app.utils.ReplacementCatalog.isOnline(this);
+        List<com.scrollbuddy.app.utils.ReplacementCatalog.Item> raw =
+                com.scrollbuddy.app.utils.ReplacementCatalog.getEligiblePool(selectedReplacementCategory, false, online);
+        List<com.scrollbuddy.app.utils.ReplacementCatalog.Item> pool = new java.util.ArrayList<>();
+        for (com.scrollbuddy.app.utils.ReplacementCatalog.Item it : raw) {
+            if (replacementBandit == null || !replacementBandit.isOptedOut(it.id)) pool.add(it);
+        }
+        if (pool.isEmpty()) pool.addAll(raw);
         if (pool.isEmpty()) return;
         float d = getResources().getDisplayMetrics().density;
         int showCount = Math.min(3, pool.size());
@@ -599,11 +626,26 @@ public class MainActivity extends AppCompatActivity {
             action.setTextSize(11.5f);
             action.setTypeface(action.getTypeface(), android.graphics.Typeface.BOLD);
 
+            TextView hideBtn = new TextView(this);
+            hideBtn.setText("✕");
+            hideBtn.setTextColor(ContextCompat.getColor(this, R.color.md_theme_onSurfaceVariant));
+            hideBtn.setTextSize(12f);
+            hideBtn.setPadding(Math.round(10 * d), Math.round(4 * d), Math.round(2 * d), Math.round(4 * d));
+            hideBtn.setOnClickListener(hv -> {
+                if (replacementBandit != null) replacementBandit.optOut(item.id);
+                renderReplacementItems();
+                Toast.makeText(this, "Hidden — we'll rotate other ideas", Toast.LENGTH_SHORT).show();
+            });
+
             row.addView(textCol);
             row.addView(action);
+            row.addView(hideBtn);
             row.setClickable(true);
             row.setFocusable(true);
-            row.setOnClickListener(v -> com.scrollbuddy.app.utils.ReplacementCatalog.launch(this, item));
+            row.setOnClickListener(v -> {
+                prefsHelper.recordReplacementTap(item.category, item.id, false);
+                com.scrollbuddy.app.utils.ReplacementCatalog.launch(this, item);
+            });
             container.addView(row);
         }
     }
@@ -625,6 +667,7 @@ public class MainActivity extends AppCompatActivity {
         binding.switchBotRoaming.setChecked(prefsHelper.isBotRoamingEnabled());
         binding.switchBotRoamingBeforeLimit.setChecked(prefsHelper.isBotRoamingBeforeLimitEnabled());
         binding.switchBedtimeMonkMode.setChecked(prefsHelper.isBedtimeMonkModeEnabled());
+        binding.switchOffRoutinePause.setChecked(prefsHelper.isOffRoutinePausedToday(AppDatabase.getTodayDateString()));
 
         binding.switchStrictMode.setChecked(prefsHelper.isStrictModeEnabled());
         binding.switchBedtimeShield.setChecked(prefsHelper.isBedtimeScheduleEnabled());
@@ -756,7 +799,9 @@ public class MainActivity extends AppCompatActivity {
         String badges = best >= 7 ? "First Mindful Day · 3-Day Streak · 7-Day Streak · Under-Limit Champion"
                 : best >= 3 ? "First Mindful Day · 3-Day Streak"
                 : best >= 1 ? "First Mindful Day" : "Complete an under-limit day to earn your first badge";
-        binding.tvMilestones.setText("Mindful milestones · ✨ " + spark + " Spark · ❄ " + freezes + " Freeze\n" + badges);
+        int[] cons7 = MindfulLogic.consistencyInWindow(records, LocalDate.now(), limit, 7);
+        String consText = cons7[1] > 0 ? (" · " + cons7[0] + "/" + cons7[1] + " days in target") : "";
+        binding.tvMilestones.setText("Mindful milestones · ✨ " + spark + " Spark · ❄ " + freezes + " Freeze" + consText + "\n" + badges);
         String today = AppDatabase.getTodayDateString();
         boolean onHomeTab = currentTabNavId == R.id.nav_home;
         boolean freezeSaved = com.scrollbuddy.app.utils.MindfulLogic.didFreezeSaveYesterday(
@@ -771,28 +816,48 @@ public class MainActivity extends AppCompatActivity {
             binding.cardSlipRecovery.setVisibility(View.GONE);
         }
 
-        // Adaptive Step-Down Habit Taper Coach (only on Home tab, once per day)
+        // Hybrid Gradual Habit Taper Coach (only on Home tab, once per day, 3 equal-weight controls)
+        boolean offRoutine = prefsHelper.isOffRoutinePausedToday(today);
         MindfulLogic.StepDownRecommendation taper = MindfulLogic.computeStepDownRecommendation(
-                records, LocalDate.now(), limit);
+                records, LocalDate.now(), limit, MindfulLogic.MIN_TAPER_FLOOR, offRoutine);
         if (onHomeTab && taper != null && !prefsHelper.isTaperDismissedForDate(today)) {
+            boolean isCushion = taper.state == MindfulLogic.StepDownRecommendation.STATE_CUSHION_OFFER;
+            binding.tvTaperCoachTitle.setText(isCushion ? "Stepping-Stone Cushion 🌿" : "Habit Taper Coach 📉");
             binding.tvTaperCoachMsg.setText(taper.reason);
-            binding.btnTaperAccept.setText("Step down to " + taper.recommendedLimit + "/day (+10 ✨)");
-            binding.btnTaperDismiss.setText("Keep " + taper.currentLimit + "/day");
+            binding.btnTaperAccept.setText(isCushion
+                    ? "Try " + taper.recommendedLimit + "/day cushion"
+                    : "Try " + taper.recommendedLimit + "/day (+10 ✨)");
+            binding.btnTaperDismiss.setText("Stay at " + taper.currentLimit);
             binding.btnTaperAccept.setOnClickListener(v -> {
                 prefsHelper.setDailyLimit(taper.recommendedLimit);
-                prefsHelper.addSparkPoints(MindfulLogic.TAPER_ACCEPT_SPARK_BONUS);
+                if (isCushion) {
+                    prefsHelper.resetSnoozeAndCooldownState(
+                            today,
+                            prefsHelper.getLogicalDayKey(),
+                            prefsHelper.getCurrentNightWindowKey());
+                    prefsHelper.bumpResetVersion();
+                    FloatingOverlayService.hideLimitShield(this);
+                } else {
+                    prefsHelper.addSparkPoints(MindfulLogic.TAPER_ACCEPT_SPARK_BONUS);
+                }
                 prefsHelper.markTaperDismissedForDate(today);
                 binding.cardTaperCoach.setVisibility(View.GONE);
                 updateDailyLimitUi(currentTotalCount);
                 ScrollBuddyWidgetProvider.requestUpdate(getApplicationContext());
-                Toast.makeText(this,
-                        "Goal stepped down to " + taper.recommendedLimit + "/day · +"
+                Toast.makeText(this, isCushion
+                        ? "Stepping-stone cushion active: " + taper.recommendedLimit + "/day (snoozes reset) 🌿"
+                        : "Goal nudged to " + taper.recommendedLimit + "/day · +"
                                 + MindfulLogic.TAPER_ACCEPT_SPARK_BONUS + " Spark ✨",
                         Toast.LENGTH_SHORT).show();
             });
             binding.btnTaperDismiss.setOnClickListener(v -> {
                 prefsHelper.markTaperDismissedForDate(today);
                 binding.cardTaperCoach.setVisibility(View.GONE);
+            });
+            binding.btnTaperAdjust.setOnClickListener(v -> {
+                prefsHelper.markTaperDismissedForDate(today);
+                binding.cardTaperCoach.setVisibility(View.GONE);
+                showEditLimitDialog();
             });
             binding.cardTaperCoach.setVisibility(View.VISIBLE);
         } else {
@@ -854,6 +919,33 @@ public class MainActivity extends AppCompatActivity {
                     String text = et.getText() != null ? et.getText().toString().trim() : "";
                     prefsHelper.setAffirmationPhrase(text);
                     Toast.makeText(this, "Saved your value reminder", Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    private void showMyWhyDialog() {
+        TextInputLayout til = new TextInputLayout(this);
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        til.setPadding(pad, pad / 2, pad, 0);
+        til.setHint("e.g. deeper sleep, reading, or finishing my project");
+
+        TextInputEditText et = new TextInputEditText(this);
+        et.setText(prefsHelper.getMyWhy());
+        til.addView(et);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("My WHY")
+                .setMessage("When you step away from Reels & Shorts, what do you want more room for?")
+                .setView(til)
+                .setNegativeButton(R.string.cancel, null)
+                .setNeutralButton("Clear", (d, w) -> {
+                    prefsHelper.setMyWhy("");
+                    Toast.makeText(this, "Cleared personal WHY", Toast.LENGTH_SHORT).show();
+                })
+                .setPositiveButton(R.string.save, (d, w) -> {
+                    String text = et.getText() != null ? et.getText().toString().trim() : "";
+                    prefsHelper.setMyWhy(text);
+                    Toast.makeText(this, "Saved your personal WHY ✨", Toast.LENGTH_SHORT).show();
                 })
                 .show();
     }
@@ -922,6 +1014,7 @@ public class MainActivity extends AppCompatActivity {
                 .setPositiveButton("Clear All", (d, w) -> {
                     prefsHelper.clearAllLocalData();
                     getSharedPreferences("history_experiment", MODE_PRIVATE).edit().clear().apply();
+                    getSharedPreferences("scrollbuddy_replacement_bandit", MODE_PRIVATE).edit().clear().apply();
                     prefsHelper.bumpResetVersion();
                     FloatingOverlayService.hideLimitShield(this);
                     FloatingOverlayService.dismissPreEntryCard(this);
@@ -930,6 +1023,7 @@ public class MainActivity extends AppCompatActivity {
                         ScrollBuddyWidgetProvider.requestUpdate(getApplicationContext());
                     });
                     syncSwitchesWithState();
+                    renderReplacementItems();
                     updateDailyLimitUi(0);
                     updateWatchTimeUi();
                     Toast.makeText(this, "All local data cleared", Toast.LENGTH_SHORT).show();

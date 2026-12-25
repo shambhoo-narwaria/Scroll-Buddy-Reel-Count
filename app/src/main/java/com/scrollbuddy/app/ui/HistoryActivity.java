@@ -18,6 +18,7 @@ import com.scrollbuddy.app.data.AppDatabase;
 import com.scrollbuddy.app.R;
 import com.scrollbuddy.app.data.DailyCount;
 import com.scrollbuddy.app.databinding.ActivityHistoryBinding;
+import com.scrollbuddy.app.utils.MindfulLogic;
 import com.scrollbuddy.app.utils.PrefsHelper;
 
 import java.util.Collections;
@@ -281,10 +282,18 @@ public class HistoryActivity extends AppCompatActivity {
 
         int secondsToday = prefsHelper.getWatchSeconds(today.toString());
         binding.tvTimeSaved.setText("Today: " + PrefsHelper.formatWatchDuration(secondsToday) + " tracked");
-        binding.tvKpiSaved.setText(insight.recentDays == 0 ? "Recent average\nNo completed days"
-                : String.format(Locale.getDefault(), "Recent average\n%.1f scrolls/day", insight.recentAverage));
+        java.util.List<Integer> recent7Counts = new java.util.ArrayList<>();
+        for (DailyCount day : safeList) {
+            if (day.date.compareTo(today.toString()) >= 0) continue;
+            recent7Counts.add(day.getTotalCount());
+            if (recent7Counts.size() >= 7) break;
+        }
+        int rollingMedian7 = MindfulLogic.medianInt(recent7Counts);
+        binding.tvKpiSaved.setText(recent7Counts.isEmpty() ? "7d rolling median\nNo completed days"
+                : String.format(Locale.getDefault(), "7d rolling median\n%d/day (avg %.1f)",
+                        rollingMedian7, insight.recentAverage));
 
-        // Update 24-hour wave, platform donut, trigger breakdown, and efficacy metrics
+        // Update 24-hour wave, platform donut, trigger breakdown, and honest local efficacy metrics
         int[] hourly = prefsHelper.getHourlyScrollCounts();
         binding.hourlyWaveChart.setHourlyData(hourly);
         binding.platformDonutChart.setSplit(totalReels, totalShorts);
@@ -302,12 +311,36 @@ public class HistoryActivity extends AppCompatActivity {
         } else {
             binding.tvTriggerBreakdown.setText("No snooze triggers logged yet");
         }
+
+        int nightClips = hourly[22] + hourly[23] + hourly[0] + hourly[1] + hourly[2] + hourly[3];
+        int hourlyTotal = 0;
+        for (int c : hourly) hourlyTotal += c;
+        int nightSharePct = hourlyTotal > 0 ? Math.round((nightClips * 100f) / hourlyTotal) : 0;
+        int repImps = prefsHelper.getReplacementImpressions();
+        int repTaps = prefsHelper.getReplacementTaps();
+        int repSustained = prefsHelper.getReplacementSustainedExits();
+        String repTelemetry = "";
+        if (repImps > 0) {
+            int ctrPct = Math.min(100, Math.round((repTaps * 100f) / repImps));
+            repTelemetry = repTaps > 0
+                    ? String.format(Locale.getDefault(), " · Swap CTR %d%% · Recovery %d%%",
+                            ctrPct, Math.min(100, Math.round((repSustained * 100f) / repTaps)))
+                    : String.format(Locale.getDefault(), " · Swap CTR %d%%", ctrPct);
+        }
+        String nightTelemetry = hourlyTotal > 0
+                ? String.format(Locale.getDefault(), "\nLate-night (22–04h): %d%%", nightSharePct)
+                        + (nightSharePct > 25
+                                ? " · Night sub-cap: " + MindfulLogic.lateNightSubBudget(prefsHelper.getDailyLimit())
+                                : "")
+                : "";
         binding.tvEfficacySummary.setText(String.format(Locale.getDefault(),
-                "Breaks done: %d · Honest exits: %d · Challenges: %d/%d",
+                "Breaks: %d · Honest exits: %d · Challenges: %d/%d%s%s",
                 prefsHelper.getCompletedMindfulBreaks(),
                 prefsHelper.getHonestMindfulExits(),
                 prefsHelper.getChallengesCompleted(),
-                prefsHelper.getChallengesStarted()));
+                prefsHelper.getChallengesStarted(),
+                repTelemetry,
+                nightTelemetry));
 
         boolean isEmpty = safeList.isEmpty();
         binding.layoutEmptyHistory.setVisibility(isEmpty ? View.VISIBLE : View.GONE);

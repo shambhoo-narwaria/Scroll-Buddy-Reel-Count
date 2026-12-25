@@ -853,6 +853,77 @@ public class PrefsHelper {
         return prefs.getString("last_snooze_reason", "");
     }
 
+    /** Personal Motivational Interviewing "WHY" mirrored inside pause & shield cards. */
+    public String getMyWhy() {
+        return prefs.getString("user_my_why", "").trim();
+    }
+
+    public void setMyWhy(String why) {
+        prefs.edit().putString("user_my_why", why != null ? why.trim() : "").apply();
+    }
+
+    /** 1-tap "Pause Today (Travel / Off-Routine)" escape valve. */
+    public boolean isOffRoutinePausedToday(String today) {
+        return today != null && today.equals(prefs.getString("off_routine_paused_date", ""));
+    }
+
+    public void setOffRoutinePausedToday(String today, boolean paused) {
+        prefs.edit().putString("off_routine_paused_date", paused && today != null ? today : "").apply();
+    }
+
+    /** Replacement Hub & Bandit honest telemetry (CTR & Conditional SER_180). */
+    public void recordReplacementImpression() {
+        prefs.edit().putInt("metric_rep_impressions", getReplacementImpressions() + 1).apply();
+    }
+
+    public int getReplacementImpressions() {
+        return prefs.getInt("metric_rep_impressions", 0);
+    }
+
+    public void recordReplacementTap(String triggerId, String itemId) {
+        recordReplacementTap(triggerId, itemId, true);
+    }
+
+    public void recordReplacementTap(String triggerId, String itemId, boolean countTowardShieldCtr) {
+        SharedPreferences.Editor ed = prefs.edit()
+                .putString("pending_rep_trigger", triggerId != null ? triggerId : "")
+                .putString("pending_rep_item", itemId != null ? itemId : "")
+                .putLong("pending_rep_at", System.currentTimeMillis())
+                .putBoolean("pending_rep_from_shield", countTowardShieldCtr);
+        if (countTowardShieldCtr) {
+            ed.putInt("metric_rep_taps", getReplacementTaps() + 1);
+        }
+        ed.apply();
+    }
+
+    public int getReplacementTaps() {
+        return prefs.getInt("metric_rep_taps", 0);
+    }
+
+    public void recordReplacementSustainedExit() {
+        prefs.edit().putInt("metric_rep_sustained_exits", getReplacementSustainedExits() + 1).apply();
+    }
+
+    public int getReplacementSustainedExits() {
+        return prefs.getInt("metric_rep_sustained_exits", 0);
+    }
+
+    /** Returns [triggerId, itemId, tapTimeMs, fromShield] of a pending replacement tap and clears it, or null if none. */
+    public String[] consumePendingReplacementTap() {
+        String item = prefs.getString("pending_rep_item", "");
+        if (item.isEmpty()) return null;
+        String trig = prefs.getString("pending_rep_trigger", "");
+        long tapAt = prefs.getLong("pending_rep_at", 0L);
+        boolean fromShield = prefs.getBoolean("pending_rep_from_shield", true);
+        prefs.edit()
+                .remove("pending_rep_item")
+                .remove("pending_rep_trigger")
+                .remove("pending_rep_at")
+                .remove("pending_rep_from_shield")
+                .apply();
+        return new String[]{trig, item, String.valueOf(tapAt), fromShield ? "1" : "0"};
+    }
+
     public int getDailyTimeLimitMinutes() {
         return prefs.getInt(KEY_DAILY_TIME_LIMIT_MINUTES, 0); // 0 = disabled
     }

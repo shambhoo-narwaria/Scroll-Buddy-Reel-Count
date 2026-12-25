@@ -1674,30 +1674,79 @@ public class FloatingOverlayService extends Service {
         } else {
             countChip.setText(String.format(Locale.getDefault(), "%d / %d today", totalCount, safeLimit));
             titleView.setText(prompt[0]);
-            messageView.setText(formatShieldMessage(idx, prompt[1], totalCount, safeLimit));
+            String myWhy = prefsHelper.getMyWhy();
+            if (!myWhy.isEmpty()) {
+                messageView.setText("Quick breath for " + myWhy + ". Want a 2-minute reset instead?");
+            } else {
+                messageView.setText(formatShieldMessage(idx, prompt[1], totalCount, safeLimit));
+            }
         }
 
         String customAlt = prefsHelper.getCustomAlternative();
         TextView openReplacementBtn = shieldView.findViewById(R.id.btn_shield_open_replacement);
+        TextView openReplacementBtn2 = shieldView.findViewById(R.id.btn_shield_open_replacement_2);
+        TextView hideReplacementBtn = shieldView.findViewById(R.id.btn_shield_hide_replacement);
         if (!customAlt.isEmpty()) {
             alternativeView.setText(customAlt);
             if (openReplacementBtn != null) openReplacementBtn.setVisibility(View.GONE);
+            if (openReplacementBtn2 != null) openReplacementBtn2.setVisibility(View.GONE);
+            if (hideReplacementBtn != null) hideReplacementBtn.setVisibility(View.GONE);
         } else {
-            final com.scrollbuddy.app.utils.ReplacementCatalog.Item suggested =
-                    com.scrollbuddy.app.utils.ReplacementCatalog.pickForContext(
-                            hourNow, prefsHelper.getLastSnoozeReason(), idx);
-            alternativeView.setText(suggested.emoji + " " + suggested.title + "\n" + suggested.subtitle);
-            if (openReplacementBtn != null) {
-                openReplacementBtn.setText(suggested.actionLabel);
-                openReplacementBtn.setVisibility(View.VISIBLE);
-                openReplacementBtn.setOnClickListener(v -> {
-                    if (!breakActive) {
-                        prefsHelper.recordImmediateExit();
-                        rewardMindfulExit(today);
+            final com.scrollbuddy.app.utils.ReplacementBandit bandit =
+                    new com.scrollbuddy.app.utils.ReplacementBandit(this);
+            final String triggerCat = com.scrollbuddy.app.utils.ReplacementCatalog.inferTriggerCategory(
+                    hourNow, prefsHelper.getLastSnoozeReason());
+            final boolean onlineNow = com.scrollbuddy.app.utils.ReplacementCatalog.isOnline(this);
+            final java.util.List<com.scrollbuddy.app.utils.ReplacementCatalog.Item> eligible =
+                    com.scrollbuddy.app.utils.ReplacementCatalog.getEligiblePool(triggerCat, lateNight, onlineNow);
+            final java.util.List<com.scrollbuddy.app.utils.ReplacementCatalog.Item> picked =
+                    bandit.pickTopTwo(triggerCat, eligible, true);
+            prefsHelper.recordReplacementImpression();
+            if (!picked.isEmpty()) {
+                final com.scrollbuddy.app.utils.ReplacementCatalog.Item primary = picked.get(0);
+                alternativeView.setText(primary.emoji + " " + primary.title + "\n" + primary.subtitle);
+                if (openReplacementBtn != null) {
+                    openReplacementBtn.setText(primary.actionLabel);
+                    openReplacementBtn.setVisibility(View.VISIBLE);
+                    openReplacementBtn.setOnClickListener(v -> {
+                        prefsHelper.recordReplacementTap(triggerCat, primary.id);
+                        if (!breakActive) {
+                            prefsHelper.recordImmediateExit();
+                            rewardMindfulExit(today);
+                        }
+                        dismissLimitShield();
+                        com.scrollbuddy.app.utils.ReplacementCatalog.launch(this, primary);
+                    });
+                }
+                if (openReplacementBtn2 != null) {
+                    if (picked.size() > 1) {
+                        final com.scrollbuddy.app.utils.ReplacementCatalog.Item secondary = picked.get(1);
+                        openReplacementBtn2.setText(secondary.emoji + " " + secondary.actionLabel.replace(" →", ""));
+                        openReplacementBtn2.setVisibility(View.VISIBLE);
+                        openReplacementBtn2.setOnClickListener(v -> {
+                            prefsHelper.recordReplacementTap(triggerCat, secondary.id);
+                            if (!breakActive) {
+                                prefsHelper.recordImmediateExit();
+                                rewardMindfulExit(today);
+                            }
+                            dismissLimitShield();
+                            com.scrollbuddy.app.utils.ReplacementCatalog.launch(this, secondary);
+                        });
+                    } else {
+                        openReplacementBtn2.setVisibility(View.GONE);
                     }
-                    dismissLimitShield();
-                    com.scrollbuddy.app.utils.ReplacementCatalog.launch(this, suggested);
-                });
+                }
+                if (hideReplacementBtn != null) {
+                    hideReplacementBtn.setVisibility(View.VISIBLE);
+                    hideReplacementBtn.setOnClickListener(v -> {
+                        bandit.optOut(primary.id);
+                        hideReplacementBtn.setVisibility(View.GONE);
+                        if (openReplacementBtn != null) openReplacementBtn.setVisibility(View.GONE);
+                        alternativeView.setText("Hidden — we'll rotate a fresh idea next time ✨");
+                    });
+                }
+            } else {
+                alternativeView.setText(prompt[2]);
             }
         }
 

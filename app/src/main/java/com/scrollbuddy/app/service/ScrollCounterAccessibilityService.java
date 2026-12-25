@@ -286,8 +286,23 @@ public class ScrollCounterAccessibilityService extends AccessibilityService {
             }
             if (shortForm && prefsHelper != null) {
                 lastClipStartElapsedMs = SystemClock.elapsedRealtime();
-                // Honest Spark: credited only if the user stayed away >= 3 minutes
-                prefsHelper.settlePendingExit(System.currentTimeMillis(), true);
+                // Honest Spark: credited only if the user stayed away >= 3 minutes; also settles bandit reward
+                long settleNow = System.currentTimeMillis();
+                boolean honestExit = prefsHelper.settlePendingExit(settleNow, true);
+                String[] pendingRep = prefsHelper.consumePendingReplacementTap();
+                if (pendingRep != null) {
+                    long tapAt = 0L;
+                    try {
+                        if (pendingRep.length > 2) tapAt = Long.parseLong(pendingRep[2]);
+                    } catch (NumberFormatException ignored) { }
+                    boolean repSustained = honestExit
+                            || (tapAt > 0L && com.scrollbuddy.app.utils.MindfulLogic.isHonestMindfulExit(tapAt, settleNow));
+                    new com.scrollbuddy.app.utils.ReplacementBandit(this)
+                            .recordOutcome(pendingRep[0], pendingRep[1], true, repSustained);
+                    if (repSustained && pendingRep.length > 3 && "1".equals(pendingRep[3])) {
+                        prefsHelper.recordReplacementSustainedExit();
+                    }
+                }
                 String logicalDay = prefsHelper.getLogicalDayKey();
                 int visits = prefsHelper.incrementShortVisitsToday(logicalDay);
                 long nowWall = System.currentTimeMillis();

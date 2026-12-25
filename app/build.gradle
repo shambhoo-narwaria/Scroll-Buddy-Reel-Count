@@ -14,8 +14,8 @@ android {
         applicationId 'com.scrollbuddy.app'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '1.0.0'
+        versionCode 3
+        versionName '3.0.0'
     }
 
     buildTypes {
@@ -44,6 +44,7 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-livedata:2.8.7'
     implementation 'androidx.lifecycle:lifecycle-viewmodel:2.8.7'
     implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.browser:browser:1.8.0'
 
     // Room local database
     implementation 'androidx.room:room-runtime:2.6.1'

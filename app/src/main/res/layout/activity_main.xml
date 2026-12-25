@@ -276,6 +276,7 @@
                     android:padding="16dp">
 
                     <TextView
+                        android:id="@+id/tv_taper_coach_title"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:fontFamily="@font/nunito"
@@ -304,20 +305,30 @@
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="6dp"
-                            android:layout_weight="1"
-                            android:text="Step down (+10 ✨)"
-                            android:textSize="12sp" />
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1.3"
+                            android:text="Try 45/day"
+                            android:textSize="11.5sp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btn_taper_dismiss"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="6dp"
+                            android:layout_marginHorizontal="2dp"
                             android:layout_weight="1"
-                            android:text="Not today"
-                            android:textSize="12sp" />
+                            android:text="Stay"
+                            android:textSize="11.5sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_taper_adjust"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="8dp"
+                            android:text="Adjust"
+                            android:textSize="11.5sp" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -709,9 +720,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Replace the urge with a 1-tap healthy alternative (opens directly)"
+                        android:text="We rotate options so resets stay fresh · Tap ✕ to hide any card"
                         android:textColor="@color/md_theme_onSurfaceVariant"
-                        android:textSize="12sp" />
+                        android:textSize="11.5sp" />
 
                     <HorizontalScrollView
                         android:layout_width="match_parent"
@@ -736,39 +747,46 @@
                                 android:text="All" />
 
                             <com.google.android.material.chip.Chip
-                                android:id="@+id/chip_rep_learn"
+                                android:id="@+id/chip_rep_stress"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Learn" />
+                                android:text="Stress" />
 
                             <com.google.android.material.chip.Chip
-                                android:id="@+id/chip_rep_read"
+                                android:id="@+id/chip_rep_fatigue"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Read" />
+                                android:text="Fatigue" />
 
                             <com.google.android.material.chip.Chip
-                                android:id="@+id/chip_rep_calm"
+                                android:id="@+id/chip_rep_night"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Calm" />
+                                android:text="Night" />
 
                             <com.google.android.material.chip.Chip
-                                android:id="@+id/chip_rep_move"
+                                android:id="@+id/chip_rep_boredom"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Move" />
+                                android:text="Boredom" />
 
                             <com.google.android.material.chip.Chip
-                                android:id="@+id/chip_rep_connect"
+                                android:id="@+id/chip_rep_autopilot"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Connect" />
+                                android:text="Autopilot" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chip_rep_loneliness"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Loneliness" />
                         </com.google.android.material.chip.ChipGroup>
                     </HorizontalScrollView>
 
@@ -1702,6 +1720,22 @@
                         android:layout_marginTop="8dp"
                         android:text="My Value Reminder (Snooze 2 Typing)"
                         android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_my_why"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="My WHY (Focus Reminder on Shield)"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switch_off_routine_pause"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Pause Today (Travel / Off-Routine Day)" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_clear_all_data"

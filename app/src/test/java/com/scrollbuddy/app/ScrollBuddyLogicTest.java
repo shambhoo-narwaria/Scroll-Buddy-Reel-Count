@@ -452,26 +452,98 @@ public class ScrollBuddyLogicTest {
         org.junit.Assert.assertNotNull(rec);
         assertTrue(rec.recommendedLimit < 50 && rec.recommendedLimit >= MindfulLogic.MIN_TAPER_FLOOR);
 
-        // Already at or below floor (15) -> never recommends lowering further
-        org.junit.Assert.assertNull(MindfulLogic.computeStepDownRecommendation(goodDays, today, 15));
-
-        // Over limit every day -> does not push a step-down
-        var overDays = Arrays.asList(
-                new DailyCount("2026-12-24", 40, 20),
-                new DailyCount("2026-12-23", 35, 25)
+        // Already at or below floor (10) with compliant days -> never recommends lowering further
+        var floorDays = Arrays.asList(
+                new DailyCount("2026-12-24", 5, 3), // 8 <= 10
+                new DailyCount("2026-12-23", 4, 2)  // 6 <= 10
         );
-        org.junit.Assert.assertNull(MindfulLogic.computeStepDownRecommendation(overDays, today, 50));
+        org.junit.Assert.assertNull(MindfulLogic.computeStepDownRecommendation(floorDays, today, 10));
 
-        // Replacement catalog picks trigger-matched categories and has valid URIs
-        assertEquals(com.scrollbuddy.app.utils.ReplacementCatalog.CAT_CALM,
+        // 2 heavy slips in 5d -> auto-pause (no tightening proposed)
+        var twoSlips = Arrays.asList(
+                new DailyCount("2026-12-24", 45, 25), // 70 > 1.25 * 50 (62.5)
+                new DailyCount("2026-12-23", 40, 25)  // 65 > 62.5
+        );
+        org.junit.Assert.assertNull(MindfulLogic.computeStepDownRecommendation(twoSlips, today, 50));
+
+        // Replacement catalog picks trigger-matched categories and has 30 valid items
+        assertEquals(com.scrollbuddy.app.utils.ReplacementCatalog.CAT_STRESS,
                 com.scrollbuddy.app.utils.ReplacementCatalog.pickForContext(14, "Stressed", 0).category);
-        assertEquals(com.scrollbuddy.app.utils.ReplacementCatalog.CAT_LEARN,
+        assertEquals(com.scrollbuddy.app.utils.ReplacementCatalog.CAT_BOREDOM,
                 com.scrollbuddy.app.utils.ReplacementCatalog.pickForContext(14, "Bored", 0).category);
-        assertEquals(com.scrollbuddy.app.utils.ReplacementCatalog.CAT_CALM,
+        assertEquals(com.scrollbuddy.app.utils.ReplacementCatalog.CAT_NIGHT,
                 com.scrollbuddy.app.utils.ReplacementCatalog.pickForContext(23, "Bored", 0).category);
+        assertEquals(30, com.scrollbuddy.app.utils.ReplacementCatalog.getAll().size());
         for (com.scrollbuddy.app.utils.ReplacementCatalog.Item item : com.scrollbuddy.app.utils.ReplacementCatalog.getAll()) {
             assertFalse(item.title.isEmpty());
             assertFalse(item.targetUri.isEmpty());
+        }
+    }
+
+    @Test
+    public void hybridTaperMath_cushionOffer_offlinePool_andBanditReward_workAccurately() {
+        // Median & percentile (robust to outliers)
+        assertEquals(30, MindfulLogic.medianInt(Arrays.asList(20, 30, 200)));
+        assertEquals(25, MindfulLogic.medianInt(Arrays.asList(10, 20, 30, 200)));
+        assertEquals(20, MindfulLogic.percentileInt(Arrays.asList(10, 20, 30, 40, 200), 0.40));
+
+        // Weekend multiplier clamped to [1.00, 1.35] & Late-Night sub-budget >= 3
+        assertEquals(1.00f, MindfulLogic.weekendMultiplier(40, 30), 0.001f);
+        assertEquals(1.25f, MindfulLogic.weekendMultiplier(40, 50), 0.001f);
+        assertEquals(1.35f, MindfulLogic.weekendMultiplier(40, 90), 0.001f);
+        assertEquals(3, MindfulLogic.lateNightSubBudget(10));
+        assertEquals(10, MindfulLogic.lateNightSubBudget(50));
+
+        // 7-day consistency rate (days in target / recorded days)
+        LocalDate today = LocalDate.parse("2026-12-25");
+        var weekDays = Arrays.asList(
+                new DailyCount("2026-12-24", 15, 10), // 25 <= 30
+                new DailyCount("2026-12-23", 20, 15), // 35 > 30
+                new DailyCount("2026-12-22", 12, 8)   // 20 <= 30
+        );
+        int[] cons = MindfulLogic.consistencyInWindow(weekDays, today, 30, 7);
+        assertEquals(2, cons[0]);
+        assertEquals(3, cons[1]);
+
+        // Sustained relapse cluster (>=3 heavy slips in 5d) -> STATE_CUSHION_OFFER
+        var relapseDays = Arrays.asList(
+                new DailyCount("2026-12-24", 35, 25), // 60 > 37.5
+                new DailyCount("2026-12-23", 30, 20), // 50 > 37.5
+                new DailyCount("2026-12-22", 28, 22)  // 50 > 37.5
+        );
+        MindfulLogic.StepDownRecommendation cushion =
+                MindfulLogic.computeStepDownRecommendation(relapseDays, today, 30, 10, false);
+        org.junit.Assert.assertNotNull(cushion);
+        assertEquals(MindfulLogic.StepDownRecommendation.STATE_CUSHION_OFFER, cushion.state);
+        assertTrue(cushion.recommendedLimit > 30);
+
+        // Off-Routine Pause suppresses proposals
+        org.junit.Assert.assertNull(
+                MindfulLogic.computeStepDownRecommendation(relapseDays, today, 30, 10, true));
+
+        // Offline filtering only returns offline-ready items; late-night filtering returns night-safe items
+        var offlinePool = com.scrollbuddy.app.utils.ReplacementCatalog.getEligiblePool(
+                com.scrollbuddy.app.utils.ReplacementCatalog.CAT_STRESS, false, false);
+        assertFalse(offlinePool.isEmpty());
+        for (com.scrollbuddy.app.utils.ReplacementCatalog.Item it : offlinePool) {
+            assertTrue(it.offlineReady);
+        }
+        var nightPool = com.scrollbuddy.app.utils.ReplacementCatalog.getEligiblePool(
+                com.scrollbuddy.app.utils.ReplacementCatalog.CAT_BOREDOM, true, true);
+        assertFalse(nightPool.isEmpty());
+        for (com.scrollbuddy.app.utils.ReplacementCatalog.Item it : nightPool) {
+            assertTrue(it.nightSafe);
+        }
+
+        // Bandit composite reward & Beta sampler bounds
+        assertEquals(0.0, com.scrollbuddy.app.utils.ReplacementBandit.computeCompositeReward(false, false), 0.001);
+        assertEquals(0.25, com.scrollbuddy.app.utils.ReplacementBandit.computeCompositeReward(true, false), 0.001);
+        assertEquals(0.75, com.scrollbuddy.app.utils.ReplacementBandit.computeCompositeReward(false, true), 0.001);
+        assertEquals(1.00, com.scrollbuddy.app.utils.ReplacementBandit.computeCompositeReward(true, true), 0.001);
+        java.util.Random rng = new java.util.Random(99L);
+        for (int i = 0; i < 40; i++) {
+            double s = com.scrollbuddy.app.utils.ReplacementBandit.sampleBeta(1.5, 1.5, rng);
+            assertTrue(s >= 0.0 && s <= 1.0);
         }
     }
 }

@@ -232,93 +232,202 @@ public final class MindfulLogic {
         return yesterday != null && yesterday >= Math.max(1, limit);
     }
 
-    /** Recommendation returned by the Adaptive Step-Down Habit Taper Coach. */
+    /** Recommendation returned by the Hybrid Gradual Habit Taper Engine. */
     public static final class StepDownRecommendation {
+        public static final int STATE_ACTIVE_TAPER = 0;
+        public static final int STATE_PAUSED = 1;
+        public static final int STATE_CUSHION_OFFER = 2;
+        public static final int STATE_MAINTENANCE = 3;
+
+        public final int state;
         public final int currentLimit;
         public final int recommendedLimit;
-        public final int recentAverage;
+        public final int recentMedian;
         public final int underLimitDays;
         public final String reason;
 
-        public StepDownRecommendation(int currentLimit, int recommendedLimit, int recentAverage, int underLimitDays, String reason) {
+        public StepDownRecommendation(int state, int currentLimit, int recommendedLimit,
+                                      int recentMedian, int underLimitDays, String reason) {
+            this.state = state;
             this.currentLimit = currentLimit;
             this.recommendedLimit = recommendedLimit;
-            this.recentAverage = recentAverage;
+            this.recentMedian = recentMedian;
             this.underLimitDays = underLimitDays;
             this.reason = reason;
         }
     }
 
-    public static final int MIN_TAPER_FLOOR = 15;
+    public static final int MIN_TAPER_FLOOR = 10;
     public static final int TAPER_ACCEPT_SPARK_BONUS = 10;
 
-    /**
-     * Behavioral shaping / gradual habit taper:
-     * When the user has a daily limit above 15 and either:
-     *  (a) stayed under limit for >= 2 consecutive completed days, OR
-     *  (b) has >= 3 recorded days in the last 7 days with an average <= 85% of their limit,
-     * recommends a gentle 10%–15% step-down (2..10 clips) so habits shrink without burnout.
-     */
+    /** Exact median for skewed short-form session distributions. */
+    public static int medianInt(List<Integer> values) {
+        if (values == null || values.isEmpty()) return 0;
+        java.util.ArrayList<Integer> sorted = new java.util.ArrayList<>(values);
+        java.util.Collections.sort(sorted);
+        int n = sorted.size();
+        return (n % 2 == 1)
+                ? sorted.get(n / 2)
+                : Math.round((sorted.get(n / 2 - 1) + sorted.get(n / 2)) / 2f);
+    }
+
+    /** Rank-order percentile (e.g., 0.40 for P40 inverted shaping readiness). */
+    public static int percentileInt(List<Integer> values, double p) {
+        if (values == null || values.isEmpty()) return 0;
+        java.util.ArrayList<Integer> sorted = new java.util.ArrayList<>(values);
+        java.util.Collections.sort(sorted);
+        double clamped = Math.max(0.0, Math.min(1.0, p));
+        int idx = (int) Math.floor(clamped * (sorted.size() - 1));
+        return sorted.get(idx);
+    }
+
+    /** Weekend multiplier M_WE clipped to [1.00, 1.35] so Sat/Sun surges don't trigger AVE churn. */
+    public static double weekendMultiplier(int weekdayMedian, int weekendMedian) {
+        if (weekdayMedian <= 0 || weekendMedian <= weekdayMedian) return 1.0;
+        double ratio = (double) weekendMedian / weekdayMedian;
+        return Math.max(1.0, Math.min(1.35, ratio));
+    }
+
+    /** Late-Night Sub-Budget C_night = max(3, round(0.20 * C_eff)). */
+    public static int lateNightSubBudget(int effectiveCap) {
+        return Math.max(3, Math.round(0.20f * Math.max(1, effectiveCap)));
+    }
+
+    /** Returns [daysInsideTarget, totalObservedDays] over the last `windowDays` completed days. */
+    public static int[] consistencyInWindow(List<DailyCount> days, LocalDate today, int limit, int windowDays) {
+        if (days == null || days.isEmpty() || windowDays <= 0) return new int[]{0, 0};
+        Map<String, Integer> counts = totals(days);
+        int safeLimit = Math.max(1, limit);
+        int inside = 0;
+        int observed = 0;
+        for (int i = 1; i <= windowDays; i++) {
+            Integer c = counts.get(today.minusDays(i).toString());
+            if (c != null) {
+                observed++;
+                if (c <= safeLimit) inside++;
+            }
+        }
+        return new int[]{inside, observed};
+    }
+
+    /** Backward-compatible 3-arg overload using default maintenance floor (10). */
     public static StepDownRecommendation computeStepDownRecommendation(
             List<DailyCount> days,
             LocalDate today,
             int currentLimit
     ) {
-        if (currentLimit <= MIN_TAPER_FLOOR || days == null || days.isEmpty()) {
-            return null;
-        }
+        return computeStepDownRecommendation(days, today, currentLimit, MIN_TAPER_FLOOR, false);
+    }
+
+    /**
+     * Hybrid Gradual Habit Tapering Engine (§1.3–1.5):
+     * - Uses rolling medians & 40th percentile (0.85 * P40) instead of outlier-sensitive means
+     * - 4 habit tiers: High (>=60: -12%/3d), Moderate (20-59: -10%/4d), Floor Approach (-8%/7d), Maintenance (0%)
+     * - Anti-AVE slip classification: 1.25x grace band, 2 heavy slips in 5d -> PAUSED,
+     *   >=3 heavy slips in 5d or 2 consecutive >1.50x -> CUSHION_OFFER
+     */
+    public static StepDownRecommendation computeStepDownRecommendation(
+            List<DailyCount> days,
+            LocalDate today,
+            int currentLimit,
+            int userFloor,
+            boolean isPausedToday
+    ) {
+        if (isPausedToday || days == null || days.isEmpty()) return null;
+        int floor = Math.max(0, Math.min(30, userFloor));
         Map<String, Integer> counts = totals(days);
 
-        // Count consecutive completed days (yesterday, day before, ...) strictly under currentLimit
+        // Gather last 7 completed days (excluding today)
+        java.util.ArrayList<Integer> last7 = new java.util.ArrayList<>();
+        java.util.ArrayList<Integer> last5 = new java.util.ArrayList<>();
+        int heavySlips5d = 0;
+        int consecutiveExtreme = 0;
+        int maxConsecutiveExtreme = 0;
+        for (int i = 1; i <= 7; i++) {
+            Integer c = counts.get(today.minusDays(i).toString());
+            if (c == null) {
+                consecutiveExtreme = 0;
+                continue;
+            }
+            last7.add(c);
+            if (i <= 5) {
+                last5.add(c);
+                if (c > Math.round(currentLimit * 1.25f)) {
+                    heavySlips5d++;
+                }
+                if (c > Math.round(currentLimit * 1.50f)) {
+                    consecutiveExtreme++;
+                    maxConsecutiveExtreme = Math.max(maxConsecutiveExtreme, consecutiveExtreme);
+                } else {
+                    consecutiveExtreme = 0;
+                }
+            }
+        }
+        if (last7.size() < 2) return null;
+
+        int med7 = medianInt(last7);
+        int med5 = last5.isEmpty() ? med7 : medianInt(last5);
+        int p40 = percentileInt(last7, 0.40);
+
+        // 1. Sustained relapse cluster -> Stepping-Stone Cushion Offer
+        if (heavySlips5d >= 3 || maxConsecutiveExtreme >= 2) {
+            int cushion = Math.max(currentLimit + 2, Math.round(0.5f * (currentLimit + med5)));
+            if (cushion > currentLimit) {
+                String msg = String.format(java.util.Locale.getDefault(),
+                        "Looks like a packed few days (median %d). Want a temporary %d-clip cushion for 5 days so wins feel realistic again?",
+                        med5, cushion);
+                return new StepDownRecommendation(StepDownRecommendation.STATE_CUSHION_OFFER,
+                        currentLimit, cushion, med5, 0, msg);
+            }
+        }
+
+        // 2. High-stress slip cluster (2 heavy slips in 5d) -> Calm 5-day hold (no tightening)
+        if (heavySlips5d == 2) {
+            return null;
+        }
+
+        // 3. Already at or below Maintenance Floor -> stay quiet
+        if (currentLimit <= floor) {
+            return null;
+        }
+
+        // 4. Tiered slope, clamped decrement, and required earned days (K)
+        double slope;
+        int dMin, dMax, requiredK;
+        if (currentLimit >= 60) {
+            slope = 0.12; dMin = 5; dMax = 15; requiredK = 3;
+        } else if (currentLimit >= 20) {
+            slope = 0.10; dMin = 2; dMax = 6; requiredK = 4;
+        } else {
+            slope = 0.08; dMin = 1; dMax = 2; requiredK = 7;
+        }
+
         int consecutiveUnder = 0;
         for (int i = 1; i <= 7; i++) {
             Integer c = counts.get(today.minusDays(i).toString());
-            if (c != null && c < currentLimit) {
+            if (c != null && c <= currentLimit) {
                 consecutiveUnder++;
             } else {
                 break;
             }
         }
+        boolean qualifyCredits = consecutiveUnder >= requiredK
+                || (consecutiveUnder >= 2 && last7.size() >= 2 && med7 <= Math.round(currentLimit * 0.80f));
+        if (!qualifyCredits) return null;
 
-        // Compute average across recorded days in the last 7 completed days
-        int recordedDays = 0;
-        int sum = 0;
-        for (int i = 1; i <= 7; i++) {
-            Integer c = counts.get(today.minusDays(i).toString());
-            if (c != null) {
-                recordedDays++;
-                sum += c;
-            }
-        }
-        int avg = recordedDays > 0 ? Math.round((float) sum / recordedDays) : 0;
+        int rawDrop = Math.max(dMin, Math.min(dMax, (int) Math.round(currentLimit * slope)));
+        int cRaw = Math.max(floor, currentLimit - rawDrop);
+        // Percentile readiness bound: don't plunge drastically below demonstrated 0.85 * P40
+        int p40Floor = Math.round(0.85f * p40);
+        int target = Math.max(floor, Math.min(currentLimit - 1, Math.max(cRaw, p40Floor)));
+        if (target >= currentLimit) return null;
 
-        boolean qualifyStreak = consecutiveUnder >= 2;
-        boolean qualifyAvg = recordedDays >= 3 && avg <= Math.round(currentLimit * 0.85f);
-        if (!qualifyStreak && !qualifyAvg) {
-            return null;
-        }
-
-        // Gentle 12% trim (at least 2 clips, at most 10 clips), rounded cleanly for larger limits
-        int rawDrop = Math.max(2, Math.min(10, Math.round(currentLimit * 0.12f)));
-        int target = Math.max(MIN_TAPER_FLOOR, currentLimit - rawDrop);
-        if (currentLimit >= 35 && target > MIN_TAPER_FLOOR) {
-            int snapped = (target / 5) * 5;
-            if (snapped >= MIN_TAPER_FLOOR && snapped < currentLimit) {
-                target = snapped;
-            }
-        }
-        if (target >= currentLimit) {
-            return null;
-        }
-
-        String reason = qualifyStreak
-                ? String.format(java.util.Locale.getDefault(),
-                        "You stayed under %d/day for %d straight days (avg %d). Try trimming gently to %d/day!",
-                        currentLimit, consecutiveUnder, avg, target)
-                : String.format(java.util.Locale.getDefault(),
-                        "Your 7-day average is %d/day (well below %d). Ready to step down to %d/day?",
-                        avg, currentLimit, target);
-        return new StepDownRecommendation(currentLimit, target, avg, consecutiveUnder, reason);
+        int delta = currentLimit - target;
+        String msg = String.format(java.util.Locale.getDefault(),
+                "You stayed inside %d/day across %d recent days (median %d). Want to nudge down to %d (%d fewer clips), or stay at %d?",
+                currentLimit, consecutiveUnder, med7, target, delta, currentLimit);
+        return new StepDownRecommendation(StepDownRecommendation.STATE_ACTIVE_TAPER,
+                currentLimit, target, med7, consecutiveUnder, msg);
     }
 
     /**

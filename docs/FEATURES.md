@@ -99,13 +99,13 @@
 - **Use Case Name:** Calm Nervous-System Reset Before Unlocking
 - **Use Case:** Guides the user through a 10-second inhale/hold/exhale animation synced with CuteBot and a pulsing ring. Enabling **Strict Mode** locks the snooze option until the 10-second breathing cycle completes.
 
-### 4.8 Direct-Link "Do This Instead" Replacement Hub & Custom Break Idea
-- **Use Case Name:** Trigger-Matched Substitution Habits With Direct Links
-- **Use Case:** Recommends 15 curated healthy alternatives across **Learn, Read, Calm, Move, and Connect** (Wikipedia Random, TED-Ed, Khan Academy, Duolingo, Project Gutenberg, Longreads, Hacker News, Rain Sounds, 4-7-8 Breathing, Desk Stretches, Walk/Water Timers, Messages, Dialer) with **1-tap direct links** right on the Home tab and inside the Limit Break Shield (matched to late night or your last snooze trigger), while still supporting a custom **My Break Idea** and keeping ScrollBuddy 100% offline.
+### 4.8 Trigger-Matched 30-Item Replacement Hub, Sandboxed Custom Tabs & Offline Bandit
+- **Use Case Name:** Trigger-Matched Habit Substitution With Anti-Habituation Learning
+- **Use Case:** Curates **30 verified, finite, non-addictive micro-replacements** across **6 psychological triggers** (*Stress, Fatigue, Night, Boredom, Autopilot, Loneliness*) — launching web links in **sandboxed Chrome Custom Tabs** (`SHARE_STATE_OFF`, bookmarks/downloads disabled) and automatically filtering to **100% offline native actions** (cyclic sighing, timers, alarms, SMS, calendar, notes) when offline or during late-night hours (`22:00–04:00`). An on-device **Discounted Thompson Sampling + HeartSteps Dosage Bandit** adapts recommendations from genuine 3-minute sustained exits (`0.25·tap + 0.75·sustained_exit`) while letting users 1-tap **`✕` Hide** any card.
 
-### 4.9 Adaptive Step-Down Habit Taper Coach
-- **Use Case Name:** Gradual Activity-Based Limit Reduction
-- **Use Case:** Analyzes your recent 3–7 day activity and, once you stay under your current cap for 2+ days (or average ≤85% of your cap), offers a gentle **10%–15% step-down** card on Home with 1-tap opt-in (`+10 Spark`) and once-per-day dismissal so heavy scrolling habits shrink sustainably without burnout.
+### 4.9 Hybrid Gradual Habit Taper Coach, Stepping-Stone Cushion & "My WHY"
+- **Use Case Name:** Autonomy-Preserving Percentile Tapering & Anti-AVE Recovery
+- **Use Case:** Uses outlier-resistant **medians**, **40th-percentile readiness (`0.85 × P_40`)**, weekday/weekend weighting, and 4 habit tiers (`-12% / -10% / -8% / Maintenance Floor`) to propose gentle step-downs with 3 equal-weight controls (**`Try X/day`** · **`Stay at Y`** · **`Adjust`**). Includes Anti-AVE slip protection (`1.25×` grace band, 5-day auto-pause after 2 slips, temporary **Stepping-Stone Cushion** after sustained relapse clusters), a 1-tap **Pause Today (Travel/Off-Routine)** toggle, **7-day consistency rate**, and optional **"My WHY"** personal motivation mirrored inside the Limit Break Shield.
 
 ---
 
@@ -139,9 +139,9 @@
 - **Use Case Name:** Genuine Exit Rewards & Guilt-Free Recovery
 - **Use Case:** Credits `+15 Spark` only when the user stays away from Reels/Shorts for at least 3 minutes after choosing a mindful exit, alongside **Mindful Streaks** with **Streak Freeze** protection, a morning-after **Fresh Battery** recovery banner when a freeze bridges yesterday, and automatic CuteBot **Final-Reel Flag**, **Charging Dock**, and **Nightcap** states.
 
-### 6.3 History, Trends, Interactive 3D Explorer & Day Inspector (`7D / 14D / 30D`)
-- **Use Case Name:** Long-Term Habit Trend & 3D Visual Analysis
-- **Use Case:** Features a 100% offline **Interactive 3D Explorer** (drag to orbit, pinch to zoom, double-tap to reset, tap any 3D tower) with 3 modes (**3D Skyline** stacked IG+YT + translucent daily limit plane, **3D Hour City** 4×6 24-hour grid, and **3D IG vs YT Split**), alongside scrollable `7D / 14D / 30D` 2D stacked bars, a **24-Hour Scroll Rhythm Wave** curve with late-night shading, a **Platform Split Donut**, **Snooze Trigger** counts (*Bored / Stressed / Specific / Habit*), **Efficacy Metrics** (completed breaks, honest exits, challenge completion), KPI cards, and one-tap **CSV Export**.
+### 6.3 History, Trends, Interactive 3D Explorer & Honest Telemetry (`7D / 14D / 30D`)
+- **Use Case Name:** Long-Term Habit Trend, 3D Analysis & Honest Efficacy Telemetry
+- **Use Case:** Features a 100% offline **Interactive 3D Explorer** (drag to orbit, pinch to zoom, double-tap to reset, tap any 3D tower) with 3 modes (**3D Skyline** stacked IG+YT + translucent daily limit plane, **3D Hour City** 4×6 24-hour grid, and **3D IG vs YT Split**), alongside scrollable `7D / 14D / 30D` 2D stacked bars, a **24-Hour Scroll Rhythm Wave** curve with late-night shading, a **Platform Split Donut**, **7-Day Rolling Median** KPI, **Late-Night Exposure Share (`22:00–04:00`)** + sub-cap indicator, **Replacement CTR & Conditional `SER_180` Recovery Rate**, **Snooze Trigger** counts (*Bored / Stressed / Specific / Habit*), and one-tap **CSV Export**.
 
 ### 6.4 Home Screen Glance Widget
 - **Use Case Name:** Ambient Home-Screen Accountability

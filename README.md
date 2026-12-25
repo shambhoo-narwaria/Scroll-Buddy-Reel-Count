@@ -120,6 +120,20 @@ Requires **JDK 25** (or JDK 17+) and **Android SDK 34** with **Build-Tools 36.0.
 Generated Debug APK:
 `app/build/outputs/apk/debug/app-debug.apk`
 
+### Push changes and trigger GitHub Release
+
+If you already committed changes
+
+```powershell
+git tag v2.3.0; git push origin main v2.3.0
+```
+
+Stage + Commit + Tag + Push + Auto-Release (all in one line)
+
+```powershell
+git add -A; git commit -m "Release v2.3.0"; git tag v2.3.0; git push origin main v2.3.0
+```
+
 ### Generate Release APK
 
 ```powershell
