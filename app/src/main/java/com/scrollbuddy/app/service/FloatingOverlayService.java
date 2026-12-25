@@ -1683,14 +1683,14 @@ public class FloatingOverlayService extends Service {
         }
 
         String customAlt = prefsHelper.getCustomAlternative();
+        View altBox = shieldView.findViewById(R.id.shield_alternative_box);
         TextView openReplacementBtn = shieldView.findViewById(R.id.btn_shield_open_replacement);
         TextView openReplacementBtn2 = shieldView.findViewById(R.id.btn_shield_open_replacement_2);
-        TextView hideReplacementBtn = shieldView.findViewById(R.id.btn_shield_hide_replacement);
         if (!customAlt.isEmpty()) {
             alternativeView.setText(customAlt);
             if (openReplacementBtn != null) openReplacementBtn.setVisibility(View.GONE);
             if (openReplacementBtn2 != null) openReplacementBtn2.setVisibility(View.GONE);
-            if (hideReplacementBtn != null) hideReplacementBtn.setVisibility(View.GONE);
+            if (altBox != null) altBox.setOnTouchListener(null);
         } else {
             final com.scrollbuddy.app.utils.ReplacementBandit bandit =
                     new com.scrollbuddy.app.utils.ReplacementBandit(this);
@@ -1736,13 +1736,78 @@ public class FloatingOverlayService extends Service {
                         openReplacementBtn2.setVisibility(View.GONE);
                     }
                 }
-                if (hideReplacementBtn != null) {
-                    hideReplacementBtn.setVisibility(View.VISIBLE);
-                    hideReplacementBtn.setOnClickListener(v -> {
-                        bandit.optOut(primary.id);
-                        hideReplacementBtn.setVisibility(View.GONE);
-                        if (openReplacementBtn != null) openReplacementBtn.setVisibility(View.GONE);
-                        alternativeView.setText("Hidden — we'll rotate a fresh idea next time ✨");
+                if (altBox != null) {
+                    final int touchSlop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+                    final float minSwipePx = 90f * getResources().getDisplayMetrics().density;
+                    altBox.setTranslationX(0f);
+                    altBox.setAlpha(1f);
+                    altBox.setOnTouchListener(new View.OnTouchListener() {
+                        private float downX, downY;
+                        private boolean swiping;
+                        private boolean hidden;
+
+                        @Override
+                        public boolean onTouch(View v, MotionEvent ev) {
+                            if (hidden) return false;
+                            switch (ev.getActionMasked()) {
+                                case MotionEvent.ACTION_DOWN:
+                                    downX = ev.getRawX();
+                                    downY = ev.getRawY();
+                                    swiping = false;
+                                    v.animate().cancel();
+                                    return true;
+                                case MotionEvent.ACTION_MOVE: {
+                                    float dx = ev.getRawX() - downX;
+                                    float dy = ev.getRawY() - downY;
+                                    if (!swiping && dx > touchSlop && dx > Math.abs(dy) * 1.2f) {
+                                        swiping = true;
+                                        if (v.getParent() != null) {
+                                            v.getParent().requestDisallowInterceptTouchEvent(true);
+                                        }
+                                    }
+                                    if (swiping) {
+                                        float clampedDx = Math.max(0f, dx);
+                                        float w = Math.max(1f, v.getWidth());
+                                        v.setTranslationX(clampedDx);
+                                        v.setAlpha(Math.max(0.25f, 1f - (clampedDx / (w * 0.75f))));
+                                        return true;
+                                    }
+                                    return false;
+                                }
+                                case MotionEvent.ACTION_UP: {
+                                    float dx = ev.getRawX() - downX;
+                                    if (swiping) {
+                                        float threshold = Math.max(minSwipePx, v.getWidth() * 0.35f);
+                                        if (dx >= threshold) {
+                                            hidden = true;
+                                            bandit.optOut(primary.id);
+                                            v.animate()
+                                                    .translationX(v.getWidth())
+                                                    .alpha(0f)
+                                                    .setDuration(180L)
+                                                    .withEndAction(() -> {
+                                                        if (openReplacementBtn != null) openReplacementBtn.setVisibility(View.GONE);
+                                                        alternativeView.setText("Hidden — fresh idea next time ✨");
+                                                        v.setTranslationX(0f);
+                                                        v.animate().alpha(1f).setDuration(180L).start();
+                                                    })
+                                                    .start();
+                                        } else {
+                                            v.animate().translationX(0f).alpha(1f).setDuration(160L).start();
+                                        }
+                                        swiping = false;
+                                        return true;
+                                    }
+                                    return false;
+                                }
+                                case MotionEvent.ACTION_CANCEL:
+                                    swiping = false;
+                                    v.animate().translationX(0f).alpha(1f).setDuration(160L).start();
+                                    return false;
+                                default:
+                                    return false;
+                            }
+                        }
                     });
                 }
             } else {

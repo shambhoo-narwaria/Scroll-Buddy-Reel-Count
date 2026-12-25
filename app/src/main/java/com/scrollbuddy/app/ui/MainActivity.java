@@ -626,25 +626,91 @@ public class MainActivity extends AppCompatActivity {
             action.setTextSize(11.5f);
             action.setTypeface(action.getTypeface(), android.graphics.Typeface.BOLD);
 
-            TextView hideBtn = new TextView(this);
-            hideBtn.setText("✕");
-            hideBtn.setTextColor(ContextCompat.getColor(this, R.color.md_theme_onSurfaceVariant));
-            hideBtn.setTextSize(12f);
-            hideBtn.setPadding(Math.round(10 * d), Math.round(4 * d), Math.round(2 * d), Math.round(4 * d));
-            hideBtn.setOnClickListener(hv -> {
-                if (replacementBandit != null) replacementBandit.optOut(item.id);
-                renderReplacementItems();
-                Toast.makeText(this, "Hidden — we'll rotate other ideas", Toast.LENGTH_SHORT).show();
-            });
-
             row.addView(textCol);
             row.addView(action);
-            row.addView(hideBtn);
             row.setClickable(true);
             row.setFocusable(true);
             row.setOnClickListener(v -> {
                 prefsHelper.recordReplacementTap(item.category, item.id, false);
                 com.scrollbuddy.app.utils.ReplacementCatalog.launch(this, item);
+            });
+
+            // Swipe right to hide (prevents accidental mis-clicks vs. an X button)
+            final int touchSlop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+            final float minSwipePx = 96f * d;
+            row.setOnTouchListener(new View.OnTouchListener() {
+                private float downX, downY;
+                private boolean swiping;
+
+                @Override
+                public boolean onTouch(View v, android.view.MotionEvent ev) {
+                    switch (ev.getActionMasked()) {
+                        case android.view.MotionEvent.ACTION_DOWN:
+                            downX = ev.getRawX();
+                            downY = ev.getRawY();
+                            swiping = false;
+                            v.animate().cancel();
+                            return true;
+                        case android.view.MotionEvent.ACTION_MOVE: {
+                            float dx = ev.getRawX() - downX;
+                            float dy = ev.getRawY() - downY;
+                            if (!swiping && dx > touchSlop && dx > Math.abs(dy) * 1.2f) {
+                                swiping = true;
+                                if (v.getParent() != null) {
+                                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                                }
+                            }
+                            if (swiping) {
+                                float clampedDx = Math.max(0f, dx);
+                                float w = Math.max(1f, v.getWidth());
+                                v.setTranslationX(clampedDx);
+                                v.setAlpha(Math.max(0.25f, 1f - (clampedDx / (w * 0.75f))));
+                                return true;
+                            }
+                            return false;
+                        }
+                        case android.view.MotionEvent.ACTION_UP: {
+                            float dx = ev.getRawX() - downX;
+                            float dy = ev.getRawY() - downY;
+                            if (swiping) {
+                                float threshold = Math.max(minSwipePx, v.getWidth() * 0.35f);
+                                if (dx >= threshold) {
+                                    v.animate()
+                                            .translationX(v.getWidth())
+                                            .alpha(0f)
+                                            .setDuration(180L)
+                                            .withEndAction(() -> {
+                                                if (replacementBandit != null) replacementBandit.optOut(item.id);
+                                                renderReplacementItems();
+                                                com.google.android.material.snackbar.Snackbar
+                                                        .make(binding.getRoot(), "Hidden: " + item.title,
+                                                                com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+                                                        .setAction("Undo", uv -> {
+                                                            if (replacementBandit != null) replacementBandit.undoOptOut(item.id);
+                                                            renderReplacementItems();
+                                                        })
+                                                        .show();
+                                            })
+                                            .start();
+                                } else {
+                                    v.animate().translationX(0f).alpha(1f).setDuration(160L).start();
+                                }
+                                swiping = false;
+                                return true;
+                            } else if (Math.abs(dx) < touchSlop && Math.abs(dy) < touchSlop) {
+                                v.performClick();
+                                return true;
+                            }
+                            return false;
+                        }
+                        case android.view.MotionEvent.ACTION_CANCEL:
+                            swiping = false;
+                            v.animate().translationX(0f).alpha(1f).setDuration(160L).start();
+                            return false;
+                        default:
+                            return false;
+                    }
+                }
             });
             container.addView(row);
         }

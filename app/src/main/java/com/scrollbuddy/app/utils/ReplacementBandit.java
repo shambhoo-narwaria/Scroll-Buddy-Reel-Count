@@ -49,6 +49,12 @@ public final class ReplacementBandit {
         }
     }
 
+    public void undoOptOut(String itemId) {
+        if (itemId != null && !itemId.isEmpty()) {
+            prefs.edit().remove("optout_" + itemId).apply();
+        }
+    }
+
     public void resetOptOuts() {
         SharedPreferences.Editor ed = prefs.edit();
         for (String key : prefs.getAll().keySet()) {

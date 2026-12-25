@@ -720,7 +720,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="We rotate options so resets stay fresh · Tap ✕ to hide any card"
+                        android:text="We rotate options so resets stay fresh · Swipe right → to hide"
                         android:textColor="@color/md_theme_onSurfaceVariant"
                         android:textSize="11.5sp" />
 

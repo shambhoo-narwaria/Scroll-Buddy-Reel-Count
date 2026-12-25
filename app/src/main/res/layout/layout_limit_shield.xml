@@ -195,6 +195,7 @@
                     tools:text="Your brain gets a reset—and I get a recharge." />
 
                 <LinearLayout
+                    android:id="@+id/shield_alternative_box"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
@@ -208,7 +209,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:letterSpacing="0.08"
-                        android:text="NEXT UP"
+                        android:text="NEXT UP · SWIPE → TO HIDE"
                         android:textColor="@color/panel_primary"
                         android:textSize="10sp"
                         android:textStyle="bold" />
@@ -261,20 +262,6 @@
                             android:text="Or 2m Timer"
                             android:textColor="#E0E7FF"
                             android:textSize="11sp"
-                            android:visibility="gone" />
-
-                        <TextView
-                            android:id="@+id/btn_shield_hide_replacement"
-                            android:layout_width="34dp"
-                            android:layout_height="34dp"
-                            android:layout_marginStart="4dp"
-                            android:alpha="0.65"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center"
-                            android:text="✕"
-                            android:textColor="#94A3B8"
-                            android:textSize="12sp"
                             android:visibility="gone" />
                     </LinearLayout>
                 </LinearLayout>
