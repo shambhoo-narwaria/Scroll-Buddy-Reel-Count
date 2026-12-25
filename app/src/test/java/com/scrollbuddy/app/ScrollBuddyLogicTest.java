@@ -437,4 +437,41 @@ public class ScrollBuddyLogicTest {
         assertFalse(MindfulLogic.didFreezeSaveYesterday(days, LocalDate.parse("2026-12-22"), 15, 0));
         assertFalse(MindfulLogic.didFreezeSaveYesterday(days, LocalDate.parse("2026-12-22"), 25, 1));
     }
+
+    @Test
+    public void adaptiveStepDownCoach_andReplacementCatalog_workAccurately() {
+        LocalDate today = LocalDate.parse("2026-12-25");
+
+        // 2 consecutive completed days under limit of 50 -> recommends stepping down to 40 or 45
+        var goodDays = Arrays.asList(
+                new DailyCount("2026-12-24", 20, 15), // 35 < 50
+                new DailyCount("2026-12-23", 18, 12)  // 30 < 50
+        );
+        MindfulLogic.StepDownRecommendation rec =
+                MindfulLogic.computeStepDownRecommendation(goodDays, today, 50);
+        org.junit.Assert.assertNotNull(rec);
+        assertTrue(rec.recommendedLimit < 50 && rec.recommendedLimit >= MindfulLogic.MIN_TAPER_FLOOR);
+
+        // Already at or below floor (15) -> never recommends lowering further
+        org.junit.Assert.assertNull(MindfulLogic.computeStepDownRecommendation(goodDays, today, 15));
+
+        // Over limit every day -> does not push a step-down
+        var overDays = Arrays.asList(
+                new DailyCount("2026-12-24", 40, 20),
+                new DailyCount("2026-12-23", 35, 25)
+        );
+        org.junit.Assert.assertNull(MindfulLogic.computeStepDownRecommendation(overDays, today, 50));
+
+        // Replacement catalog picks trigger-matched categories and has valid URIs
+        assertEquals(com.scrollbuddy.app.utils.ReplacementCatalog.CAT_CALM,
+                com.scrollbuddy.app.utils.ReplacementCatalog.pickForContext(14, "Stressed", 0).category);
+        assertEquals(com.scrollbuddy.app.utils.ReplacementCatalog.CAT_LEARN,
+                com.scrollbuddy.app.utils.ReplacementCatalog.pickForContext(14, "Bored", 0).category);
+        assertEquals(com.scrollbuddy.app.utils.ReplacementCatalog.CAT_CALM,
+                com.scrollbuddy.app.utils.ReplacementCatalog.pickForContext(23, "Bored", 0).category);
+        for (com.scrollbuddy.app.utils.ReplacementCatalog.Item item : com.scrollbuddy.app.utils.ReplacementCatalog.getAll()) {
+            assertFalse(item.title.isEmpty());
+            assertFalse(item.targetUri.isEmpty());
+        }
+    }
 }

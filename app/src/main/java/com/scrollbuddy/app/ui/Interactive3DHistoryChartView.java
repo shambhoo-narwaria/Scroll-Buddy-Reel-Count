@@ -23,6 +23,7 @@ import android.view.animation.DecelerateInterpolator;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.scrollbuddy.app.R;
 import com.scrollbuddy.app.data.DailyCount;
 
 import java.time.LocalDate;
@@ -146,11 +147,11 @@ public class Interactive3DHistoryChartView extends View {
         facePaint.setStyle(Paint.Style.FILL);
         edgePaint.setStyle(Paint.Style.STROKE);
         edgePaint.setStrokeWidth(Math.max(0.8f, 0.7f * d));
-        edgePaint.setColor(0x33FFFFFF);
+        edgePaint.setColor(context.getColor(R.color.chart_edge));
 
         gridPaint.setStyle(Paint.Style.STROKE);
         gridPaint.setStrokeWidth(Math.max(0.8f, 0.9f * d));
-        gridPaint.setColor(0x3894A3B8);
+        gridPaint.setColor(context.getColor(R.color.chart_grid));
 
         limitPlanePaint.setStyle(Paint.Style.FILL);
         limitPlanePaint.setColor(0x286F4DF5);
@@ -164,9 +165,9 @@ public class Interactive3DHistoryChartView extends View {
         float chartTextSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
                 11f, getResources().getDisplayMetrics());
         labelPaint.setTextSize(chartTextSize);
-        labelPaint.setColor(0xFFE2E8F0);
-        badgePaint.setColor(0xD91E2948);
-        badgeText.setColor(0xFFE2E8F0);
+        labelPaint.setColor(context.getColor(R.color.chart_label));
+        badgePaint.setColor(context.getColor(R.color.chart_badge));
+        badgeText.setColor(context.getColor(R.color.chart_label));
         badgeText.setTextSize(chartTextSize);
 
         shadowPaint.setStyle(Paint.Style.FILL);
@@ -302,7 +303,8 @@ public class Interactive3DHistoryChartView extends View {
         super.onSizeChanged(w, h, oldw, oldh);
         bgPaint.setShader(new LinearGradient(
                 0f, 0f, w, h,
-                new int[]{0xFF0E1630, 0xFF1A1442, 0xFF11243E},
+                new int[]{getContext().getColor(R.color.chart_start), getContext().getColor(R.color.chart_middle),
+                        getContext().getColor(R.color.chart_end)},
                 new float[]{0f, 0.55f, 1f},
                 Shader.TileMode.CLAMP));
     }
@@ -656,7 +658,7 @@ public class Interactive3DHistoryChartView extends View {
                 if (overlaps) continue;
                 occupied.add(new RectF(labelBounds));
                 boolean isSel = pd.spec.selectIndex == selectedIndex;
-                labelPaint.setColor(isSel ? 0xFFA7F3D0 : 0xB8CBD5E1);
+                labelPaint.setColor(getContext().getColor(isSel ? R.color.chart_selected : R.color.chart_label));
                 labelPaint.setFakeBoldText(isSel);
                 canvas.drawText(pd.spec.label, lx, ly, labelPaint);
             }

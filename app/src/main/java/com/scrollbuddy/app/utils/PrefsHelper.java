@@ -4,11 +4,19 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.time.LocalTime;
+import java.time.LocalDate;
 
 public class PrefsHelper {
 
     private static final String PREFS_NAME = "SCROLLBUDDY_prefs";
     private static final String KEY_DAILY_LIMIT = "daily_limit";
+    private static final String KEY_PLAN_START = "gradual_start_day";
+    private static final String KEY_PLAN_TARGET = "gradual_target";
+    private static final String KEY_PLAN_STEP = "gradual_step";
+    private static final String KEY_PLAN_INTERVAL = "gradual_interval";
+    private static final String KEY_PLAN_PAUSED = "gradual_paused_day";
+    private static final String KEY_LEGACY_LIMIT = "legacy_daily_limit";
+    private static final String KEY_LIMIT_DAY = "daily_limit_on_";
     private static final String KEY_IG_LIMIT = "instagram_limit";
     private static final String KEY_YT_LIMIT = "youtube_limit";
     private static final String KEY_FLOATING_OVERLAY_ENABLED = "floating_overlay_enabled";
@@ -387,11 +395,91 @@ public class PrefsHelper {
     }
 
     public int getDailyLimit() {
-        return prefs.getInt(KEY_DAILY_LIMIT, DEFAULT_DAILY_LIMIT);
+        GradualLimitPlan plan = getGradualPlan();
+        return plan == null ? prefs.getInt(KEY_DAILY_LIMIT, DEFAULT_DAILY_LIMIT)
+                : plan.limitOn(LocalDate.now().toEpochDay());
     }
 
+    /** Manual changes replace any active schedule. */
     public void setDailyLimit(int limit) {
-        prefs.edit().putInt(KEY_DAILY_LIMIT, Math.max(1, limit)).apply();
+        int old = getDailyLimit();
+        int next = Math.max(1, limit);
+        SharedPreferences.Editor edit = prefs.edit();
+        if (!prefs.contains(KEY_LEGACY_LIMIT)) edit.putInt(KEY_LEGACY_LIMIT, old);
+        clearPlan(edit);
+        edit.putInt(KEY_DAILY_LIMIT, next);
+        updateRecordedLimitToday(edit, next);
+        edit.apply();
+    }
+
+    public GradualLimitPlan getGradualPlan() {
+        if (!prefs.contains(KEY_PLAN_START)) return null;
+        GradualLimitPlan plan = new GradualLimitPlan(
+                prefs.getInt(KEY_DAILY_LIMIT, DEFAULT_DAILY_LIMIT),
+                prefs.getInt(KEY_PLAN_TARGET, 1), prefs.getInt(KEY_PLAN_STEP, 1),
+                prefs.getInt(KEY_PLAN_INTERVAL, 1), prefs.getLong(KEY_PLAN_START, 0),
+                prefs.getLong(KEY_PLAN_PAUSED, GradualLimitPlan.NOT_PAUSED));
+        return plan.isValid() ? plan : null;
+    }
+
+    public boolean startGradualPlan(int target, int step, int intervalDays) {
+        long today = LocalDate.now().toEpochDay();
+        int start = getDailyLimit();
+        GradualLimitPlan plan = new GradualLimitPlan(start, target, step, intervalDays,
+                today, GradualLimitPlan.NOT_PAUSED);
+        if (!plan.isValid()) return false;
+        SharedPreferences.Editor edit = prefs.edit();
+        if (!prefs.contains(KEY_LEGACY_LIMIT)) edit.putInt(KEY_LEGACY_LIMIT, start);
+        edit.putInt(KEY_DAILY_LIMIT, start).putLong(KEY_PLAN_START, today)
+                .putInt(KEY_PLAN_TARGET, target).putInt(KEY_PLAN_STEP, step)
+                .putInt(KEY_PLAN_INTERVAL, intervalDays).remove(KEY_PLAN_PAUSED);
+        updateRecordedLimitToday(edit, start);
+        edit.apply();
+        return true;
+    }
+
+    public void setGradualPlanPaused(boolean paused) {
+        GradualLimitPlan plan = getGradualPlan();
+        if (plan == null || plan.isPaused() == paused) return;
+        long today = LocalDate.now().toEpochDay();
+        GradualLimitPlan updated = paused ? plan.pause(today) : plan.resume(today);
+        prefs.edit().putLong(KEY_PLAN_START, updated.startDay)
+                .putLong(KEY_PLAN_PAUSED, updated.pausedDay).apply();
+    }
+
+    public void stopGradualPlan() {
+        if (getGradualPlan() != null) setDailyLimit(getDailyLimit());
+    }
+
+    private static void clearPlan(SharedPreferences.Editor edit) {
+        edit.remove(KEY_PLAN_START).remove(KEY_PLAN_TARGET).remove(KEY_PLAN_STEP)
+                .remove(KEY_PLAN_INTERVAL).remove(KEY_PLAN_PAUSED);
+    }
+
+    private void updateRecordedLimitToday(SharedPreferences.Editor edit, int limit) {
+        String key = KEY_LIMIT_DAY + LocalDate.now();
+        if (prefs.contains(key)) edit.putInt(key, limit);
+    }
+
+    /** Preserve each recorded day's goal for streaks when the schedule changes. */
+    public void recordDailyLimit(String date) {
+        String key = KEY_LIMIT_DAY + date;
+        if (!prefs.contains(key)) {
+            GradualLimitPlan plan = getGradualPlan();
+            int limit = getDailyLimit();
+            if (plan != null) {
+                try { limit = plan.limitOn(LocalDate.parse(date).toEpochDay()); }
+                catch (java.time.format.DateTimeParseException ignored) { }
+            }
+            prefs.edit().putInt(key, limit).apply();
+        }
+    }
+
+    /** Older records predate goal snapshots; use the goal at the first change. */
+    public int getDailyLimitForDate(String date) {
+        if (LocalDate.now().toString().equals(date)) return getDailyLimit();
+        return prefs.getInt(KEY_LIMIT_DAY + date,
+                prefs.getInt(KEY_LEGACY_LIMIT, prefs.getInt(KEY_DAILY_LIMIT, DEFAULT_DAILY_LIMIT)));
     }
 
     public int getInstagramLimit() {
@@ -739,6 +827,30 @@ public class PrefsHelper {
 
     public int getCompletedMindfulBreaks() {
         return Math.max(0, prefs.getInt("completed_mindful_breaks", 0));
+    }
+
+    public boolean isSlipRecoveryDismissedForDate(String date) {
+        return date != null && date.equals(prefs.getString("slip_recovery_dismissed_date", ""));
+    }
+
+    public void markSlipRecoveryDismissedForDate(String date) {
+        if (date != null) {
+            prefs.edit().putString("slip_recovery_dismissed_date", date).apply();
+        }
+    }
+
+    public boolean isTaperDismissedForDate(String date) {
+        return date != null && date.equals(prefs.getString("taper_coach_dismissed_date", ""));
+    }
+
+    public void markTaperDismissedForDate(String date) {
+        if (date != null) {
+            prefs.edit().putString("taper_coach_dismissed_date", date).apply();
+        }
+    }
+
+    public String getLastSnoozeReason() {
+        return prefs.getString("last_snooze_reason", "");
     }
 
     public int getDailyTimeLimitMinutes() {

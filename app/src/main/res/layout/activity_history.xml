@@ -378,7 +378,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="Pink · Instagram   Red · YouTube   Dashed · Daily limit"
+                    android:text="Pink · Instagram   Red · YouTube   Dashed · Today’s limit"
                     android:textColor="@color/md_theme_onSurfaceVariant"
                     android:textSize="12sp" />
 
@@ -462,7 +462,7 @@
                 </HorizontalScrollView>
                 <TextView
                     android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:text="Pink · Instagram   Red · YouTube   Dashed · Limit"
+                    android:text="Pink · Instagram   Red · YouTube   Dashed · Today’s limit"
                     android:textColor="@color/md_theme_onSurfaceVariant" android:textSize="12sp" />
                 <TextView
                     android:id="@+id/tv_day_detail"

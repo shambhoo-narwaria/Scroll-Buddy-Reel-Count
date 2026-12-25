@@ -10,6 +10,7 @@
 Short-form feeds are designed to keep you swiping on autopilot. **ScrollBuddy** pairs accurate local scroll & watch-time tracking with an expressive glowing orb companion (**CuteBot**) that watches alongside you, celebrates mindful streaks, and gently steps in with healthy alternatives when you hit your limit.
 
 - **100% Privacy-First:** Zero internet permission, zero analytics SDKs, zero cloud sync. All counts and history stay strictly on your device in a local Room SQLite database.
+- **Gradual goals:** Set an optional final combined goal, step size and interval from the dashboard. Pause or stop the plan at any time. See [Research and goal design](docs/RESEARCH_AND_GOALS.md) for evidence and limitations.
 
 ---
 
@@ -127,6 +128,17 @@ Generated Debug APK:
 
 Generated Release APK (unsigned unless signing config is added):
 `app/build/outputs/apk/release/app-release-unsigned.apk`
+
+### Automated GitHub Releases
+
+Push a version tag (e.g. `v1.1.0`) to automatically run unit tests, build the APK, and publish a GitHub Release with auto-generated release notes and attached `.apk` + `.sha256`:
+
+```powershell
+git tag v1.1.0
+git push origin v1.1.0
+```
+
+You can also trigger a release manually from GitHub → **Actions** → **Release ScrollBuddy APK** → **Run workflow**.
 
 ---
 

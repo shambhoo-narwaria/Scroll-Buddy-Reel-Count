@@ -101,7 +101,7 @@ public class HistoryActivity extends AppCompatActivity {
                     ? "Mint · Morning   Purple · Afternoon   Amber · Evening   Red · Night"
                     : mode == Interactive3DHistoryChartView.MODE_APP_SPLIT
                     ? "Pink · Instagram   Red · YouTube"
-                    : "Pink · Instagram   Red · YouTube   Dashed · Daily limit");
+                    : "Pink · Instagram   Red · YouTube   Dashed · Today's limit");
             binding.tv3dDetail.setText("Tap a tower for details · Drag to rotate · Pinch to zoom");
         });
         binding.history3dChart.setOnSelectionListener(new Interactive3DHistoryChartView.OnSelectionListener() {
@@ -233,7 +233,7 @@ public class HistoryActivity extends AppCompatActivity {
         ranges.setVisibility(hours ? View.GONE : View.VISIBLE);
         legend.setText(hours ? "All-time hours · Mint morning · Purple afternoon · Amber evening · Red night"
                 : mode == Interactive3DHistoryChartView.MODE_APP_SPLIT ? "Pink · Instagram   Red · YouTube"
-                : "Pink · Instagram   Red · YouTube   Dashed · Daily limit");
+                : "Pink · Instagram   Red · YouTube   Dashed · Today's limit");
         detail.setText("Drag to rotate · Pinch to zoom · Tap a tower for details");
     }
 
@@ -340,9 +340,10 @@ public class HistoryActivity extends AppCompatActivity {
         }
         binding.tvInsightToday.setText("Today · " + todayCount + " / " + current + " scrolls");
         binding.barInsightToday.setProgress((int) Math.min(1000, 1000.0 * todayCount / Math.max(1, current)));
-        boolean offer = suggested > 0 && suggested < current;
+        boolean offer = suggested > 0 && suggested < current && prefsHelper.getGradualPlan() == null;
         String action = offer
                 ? "Try a daily limit of " + suggested + " scrolls. This is about 10% below your recent average, rounded down. Take a short break when you reach it."
+                : prefsHelper.getGradualPlan() != null ? "Your gradual goal is active. Manage it from the dashboard when you want to change the pace."
                 : suggested > 0 ? "Your current limit of " + current + " is already at or below the suggested step. Keep practicing a short break when you reach it."
                 : "For now, notice when you open Reels or Shorts out of habit. Try taking a short break before continuing.";
         binding.tvInsightAction.setText(action);
@@ -373,7 +374,7 @@ public class HistoryActivity extends AppCompatActivity {
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Set limit", (dialog, which) -> {
                         // Suggestions only lower the current limit, so no cooldown reset is needed.
-                        if (suggested < prefsHelper.getDailyLimit()) {
+                        if (prefsHelper.getGradualPlan() == null && suggested < prefsHelper.getDailyLimit()) {
                             prefsHelper.setDailyLimit(suggested);
                             ScrollBuddyWidgetProvider.requestUpdate(getApplicationContext());
                         }

@@ -4,7 +4,7 @@
     <string name="dashboard_subtitle">Instagram Reels &amp; YouTube Shorts Counter</string>
 
     <string name="accessibility_service_label">SCROLLBUDDY Scroll Counter</string>
-    <string name="accessibility_service_description">Detects vertical scrolls inside Instagram Reels and YouTube Shorts to count your daily usage locally on your device. No personal content is read or uploaded.</string>
+    <string name="accessibility_service_description">Detects Reels and Shorts using screen structure and visible labels. Counts are stored locally; titles are not saved or uploaded.</string>
 
     <!-- Stats -->
     <string name="today_stats_title">Today\'s Activity</string>
@@ -76,4 +76,29 @@
     <string name="notification_limit_title">Daily Scroll Limit Reached</string>
     <string name="notification_limit_body">You\'ve scrolled through %1$d Reels &amp; Shorts today (limit: %2$d). Consider taking a break!</string>
     <string name="bot_energy_percent">Bot energy · %1$d%%</string>
+    <string name="gradual_setup">Set gradual goal</string>
+    <string name="gradual_manage">Manage gradual goal</string>
+    <string name="gradual_title">Gradual daily goal</string>
+    <string name="gradual_target_hint">Final daily goal</string>
+    <string name="gradual_step_hint">Reduce by this many clips</string>
+    <string name="gradual_interval_hint">Days between reductions (1–30)</string>
+    <string name="gradual_intro">Start at your current combined limit of %1$d clips. Reductions take effect at local midnight and continue on days you don’t use the app.</string>
+    <string name="gradual_preview">Next goal: %1$d clips after %2$d day(s). The goal will stop at %3$d.</string>
+    <string name="gradual_invalid">Choose a final goal below the current limit, a positive step, and 1–30 days.</string>
+    <string name="gradual_start">Start plan</string>
+    <string name="gradual_pause">Pause</string>
+    <string name="gradual_resume">Resume</string>
+    <string name="gradual_stop">Stop plan</string>
+    <string name="gradual_stop_message">Stop reductions and keep today’s goal of %1$d clips?</string>
+    <string name="gradual_status_next">Goal plan · %1$d today → %2$d on %3$s · final goal %4$d</string>
+    <string name="gradual_status_paused">Goal plan paused at %1$d clips · final goal %2$d</string>
+    <string name="gradual_status_done">Goal plan reached its final goal of %1$d clips.</string>
+    <string name="checkpoint_start">Choose a comfortable goal; you can adjust it at any time.</string>
+    <string name="checkpoint_half">Halfway to your goal. Pause and decide whether the next clip is worth watching.</string>
+    <string name="checkpoint_near">Near your goal. Consider taking a short break or doing your chosen activity.</string>
+    <string name="checkpoint_reached">Goal reached. Consider closing the feed and taking a break.</string>
+    <string name="appearance_title">Appearance</string>
+    <string name="appearance_description">Choose the color mode for ScrollBuddy.</string>
+    <string name="mode_light">Light</string>
+    <string name="mode_dark">Dark</string>
 </resources>

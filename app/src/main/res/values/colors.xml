@@ -45,5 +45,5 @@
 
     <color name="overlay_pill_bg">#E61E1A2E</color>
     <color name="overlay_pill_stroke">#4DFFFFFF</color>
-    <color name="overlay_pill_text">#FFF8F3</color>
+    <color name="overlay_pill_text">#2B2540</color>
 </resources>

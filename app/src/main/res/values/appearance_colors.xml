@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="panel_start">#FFF8F3</color>
+    <color name="panel_middle">#F1E9FF</color>
+    <color name="panel_end">#FCE6F1</color>
+    <color name="panel_border">#B9A6DA</color>
+    <color name="panel_text">#2B2540</color>
+    <color name="panel_muted">#57506E</color>
+    <color name="panel_primary">#5534BA</color>
+    <color name="panel_secondary">#494582</color>
+    <color name="panel_warning">#854A00</color>
+    <color name="panel_success">#05664B</color>
+    <color name="panel_info">#006574</color>
+    <color name="panel_danger">#A5213B</color>
+    <color name="panel_chip">#E7DDF6</color>
+    <color name="panel_chip_border">#B9A6DA</color>
+    <color name="overlay_start">#FFF3EA</color>
+    <color name="overlay_end">#EEE5FF</color>
+    <color name="overlay_border">#B9A6DA</color>
+    <color name="chart_start">#FFF8F3</color>
+    <color name="chart_middle">#EEE5FF</color>
+    <color name="chart_end">#E5F2FF</color>
+    <color name="chart_label">#494365</color>
+    <color name="chart_selected">#05664B</color>
+    <color name="chart_badge">#E7DDF6</color>
+    <color name="chart_edge">#44704A9A</color>
+    <color name="chart_grid">#38705B85</color>
+</resources>

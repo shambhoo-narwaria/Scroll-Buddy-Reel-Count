@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.ToIntFunction;
 
 public final class MindfulLogic {
     private MindfulLogic() {}
@@ -33,16 +34,15 @@ public final class MindfulLogic {
     }
 
     /**
-     * Dynamic Island pill should only be visible while inside Instagram Reels or YouTube Shorts
-     * (and hidden when the full Limit Break Shield is covering the player or on other tabs).
+     * Show the island on an eligible target screen unless another overlay is covering it.
      */
     public static boolean shouldShowDynamicIsland(
-            boolean inShortForm,
+            boolean eligibleScreen,
             boolean overlayEnabled,
             boolean canDrawOverlays,
             boolean shieldVisible
     ) {
-        return inShortForm && overlayEnabled && canDrawOverlays && !shieldVisible;
+        return eligibleScreen && overlayEnabled && canDrawOverlays && !shieldVisible;
     }
 
     /**
@@ -232,6 +232,95 @@ public final class MindfulLogic {
         return yesterday != null && yesterday >= Math.max(1, limit);
     }
 
+    /** Recommendation returned by the Adaptive Step-Down Habit Taper Coach. */
+    public static final class StepDownRecommendation {
+        public final int currentLimit;
+        public final int recommendedLimit;
+        public final int recentAverage;
+        public final int underLimitDays;
+        public final String reason;
+
+        public StepDownRecommendation(int currentLimit, int recommendedLimit, int recentAverage, int underLimitDays, String reason) {
+            this.currentLimit = currentLimit;
+            this.recommendedLimit = recommendedLimit;
+            this.recentAverage = recentAverage;
+            this.underLimitDays = underLimitDays;
+            this.reason = reason;
+        }
+    }
+
+    public static final int MIN_TAPER_FLOOR = 15;
+    public static final int TAPER_ACCEPT_SPARK_BONUS = 10;
+
+    /**
+     * Behavioral shaping / gradual habit taper:
+     * When the user has a daily limit above 15 and either:
+     *  (a) stayed under limit for >= 2 consecutive completed days, OR
+     *  (b) has >= 3 recorded days in the last 7 days with an average <= 85% of their limit,
+     * recommends a gentle 10%–15% step-down (2..10 clips) so habits shrink without burnout.
+     */
+    public static StepDownRecommendation computeStepDownRecommendation(
+            List<DailyCount> days,
+            LocalDate today,
+            int currentLimit
+    ) {
+        if (currentLimit <= MIN_TAPER_FLOOR || days == null || days.isEmpty()) {
+            return null;
+        }
+        Map<String, Integer> counts = totals(days);
+
+        // Count consecutive completed days (yesterday, day before, ...) strictly under currentLimit
+        int consecutiveUnder = 0;
+        for (int i = 1; i <= 7; i++) {
+            Integer c = counts.get(today.minusDays(i).toString());
+            if (c != null && c < currentLimit) {
+                consecutiveUnder++;
+            } else {
+                break;
+            }
+        }
+
+        // Compute average across recorded days in the last 7 completed days
+        int recordedDays = 0;
+        int sum = 0;
+        for (int i = 1; i <= 7; i++) {
+            Integer c = counts.get(today.minusDays(i).toString());
+            if (c != null) {
+                recordedDays++;
+                sum += c;
+            }
+        }
+        int avg = recordedDays > 0 ? Math.round((float) sum / recordedDays) : 0;
+
+        boolean qualifyStreak = consecutiveUnder >= 2;
+        boolean qualifyAvg = recordedDays >= 3 && avg <= Math.round(currentLimit * 0.85f);
+        if (!qualifyStreak && !qualifyAvg) {
+            return null;
+        }
+
+        // Gentle 12% trim (at least 2 clips, at most 10 clips), rounded cleanly for larger limits
+        int rawDrop = Math.max(2, Math.min(10, Math.round(currentLimit * 0.12f)));
+        int target = Math.max(MIN_TAPER_FLOOR, currentLimit - rawDrop);
+        if (currentLimit >= 35 && target > MIN_TAPER_FLOOR) {
+            int snapped = (target / 5) * 5;
+            if (snapped >= MIN_TAPER_FLOOR && snapped < currentLimit) {
+                target = snapped;
+            }
+        }
+        if (target >= currentLimit) {
+            return null;
+        }
+
+        String reason = qualifyStreak
+                ? String.format(java.util.Locale.getDefault(),
+                        "You stayed under %d/day for %d straight days (avg %d). Try trimming gently to %d/day!",
+                        currentLimit, consecutiveUnder, avg, target)
+                : String.format(java.util.Locale.getDefault(),
+                        "Your 7-day average is %d/day (well below %d). Ready to step down to %d/day?",
+                        avg, currentLimit, target);
+        return new StepDownRecommendation(currentLimit, target, avg, consecutiveUnder, reason);
+    }
+
     /**
      * Detects restless boredom-switching (Stage 1 Velocity Binge):
      * - Burst A: >= 5 swipes within 30s where consecutive gaps are < 4s
@@ -264,15 +353,19 @@ public final class MindfulLogic {
 
     /** Forgiving streak calculation that bridges up to `freezesAvailable` single-day slips. */
     public static int streakWithFreeze(List<DailyCount> days, LocalDate today, int limit, int freezesAvailable) {
+        return streakWithFreeze(days, today, date -> limit, freezesAvailable);
+    }
+
+    public static int streakWithFreeze(List<DailyCount> days, LocalDate today,
+                                       ToIntFunction<String> limitForDate, int freezesAvailable) {
         Map<String, Integer> counts = totals(days);
         LocalDate cursor = counts.containsKey(today.toString()) ? today : today.minusDays(1);
         int streak = 0;
         int freezesLeft = Math.max(0, freezesAvailable);
-        int safeLimit = Math.max(1, limit);
         while (true) {
             Integer count = counts.get(cursor.toString());
             if (count == null) break;
-            if (count < safeLimit) {
+            if (count < Math.max(1, limitForDate.applyAsInt(cursor.toString()))) {
                 streak++;
             } else if (freezesLeft > 0) {
                 freezesLeft--;
@@ -579,12 +672,16 @@ public final class MindfulLogic {
     }
 
     public static int streak(List<DailyCount> days, LocalDate today, int limit) {
+        return streak(days, today, date -> limit);
+    }
+
+    public static int streak(List<DailyCount> days, LocalDate today, ToIntFunction<String> limitForDate) {
         Map<String, Integer> counts = totals(days);
         LocalDate cursor = counts.containsKey(today.toString()) ? today : today.minusDays(1);
         int streak = 0;
         while (true) {
             Integer count = counts.get(cursor.toString());
-            if (count == null || count >= Math.max(1, limit)) break;
+            if (count == null || count >= Math.max(1, limitForDate.applyAsInt(cursor.toString()))) break;
             streak++;
             cursor = cursor.minusDays(1);
         }
@@ -603,12 +700,17 @@ public final class MindfulLogic {
     }
 
     public static int longestStreak(List<DailyCount> days, int limit) {
+        return longestStreak(days, date -> limit);
+    }
+
+    public static int longestStreak(List<DailyCount> days, ToIntFunction<String> limitForDate) {
         Map<String, Integer> counts = totals(days);
         int best = 0;
         for (String date : counts.keySet()) {
             LocalDate cursor = LocalDate.parse(date);
             int length = 0;
-            while (counts.containsKey(cursor.toString()) && counts.get(cursor.toString()) < Math.max(1, limit)) {
+            while (counts.containsKey(cursor.toString()) && counts.get(cursor.toString())
+                    < Math.max(1, limitForDate.applyAsInt(cursor.toString()))) {
                 length++;
                 cursor = cursor.minusDays(1);
             }

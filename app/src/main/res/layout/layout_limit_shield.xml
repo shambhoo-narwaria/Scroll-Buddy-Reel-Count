@@ -43,7 +43,7 @@
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="8dp"
                 android:text="Unlock more Reels"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/panel_text"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
@@ -68,7 +68,7 @@
                     android:gravity="center"
                     android:paddingHorizontal="14dp"
                     android:text="Friend sent 1 specific Reel"
-                    android:textColor="#B49CFF"
+                    android:textColor="@color/panel_primary"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
 
@@ -84,7 +84,7 @@
                     android:gravity="center"
                     android:paddingHorizontal="14dp"
                     android:text="Override · Hold 30s for 3 clips"
-                    android:textColor="#E0E7FF"
+                    android:textColor="@color/panel_text"
                     android:textSize="13sp" />
             </LinearLayout>
 
@@ -97,7 +97,7 @@
                 android:background="@drawable/bg_overlay_limit_chip"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="3dp"
-                android:textColor="#FDE68A"
+                android:textColor="@color/panel_warning"
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:visibility="gone"
@@ -115,10 +115,10 @@
                     android:id="@+id/tv_shield_count_chip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_hero_pill"
+                    android:background="@drawable/bg_overlay_limit_chip"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="4dp"
-                    android:textColor="#FECDD3"
+                    android:textColor="@color/panel_danger"
                     android:textSize="11.5sp"
                     android:textStyle="bold"
                     tools:text="15 / 15 today" />
@@ -128,10 +128,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
-                    android:background="@drawable/bg_hero_pill"
+                    android:background="@drawable/bg_overlay_limit_chip"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="4dp"
-                    android:textColor="#A7F3D0"
+                    android:textColor="@color/panel_success"
                     android:textSize="11.5sp"
                     android:textStyle="bold"
                     tools:text="⚡ 100% · 0/2 unlocks" />
@@ -171,7 +171,7 @@
                 android:layout_marginTop="10dp"
                 android:gravity="center"
                 android:lineSpacingExtra="2dp"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/panel_text"
                 android:textSize="20sp"
                 android:textStyle="bold"
                 tools:text="Good stopping point." />
@@ -190,7 +190,7 @@
                     android:layout_marginTop="6dp"
                     android:gravity="center"
                     android:lineSpacingExtra="2dp"
-                    android:textColor="#CBD5E1"
+                    android:textColor="@color/panel_muted"
                     android:textSize="12.5sp"
                     tools:text="Your brain gets a reset—and I get a recharge." />
 
@@ -209,7 +209,7 @@
                         android:layout_height="wrap_content"
                         android:letterSpacing="0.08"
                         android:text="NEXT UP"
-                        android:textColor="#B49CFF"
+                        android:textColor="@color/panel_primary"
                         android:textSize="10sp"
                         android:textStyle="bold" />
 
@@ -220,10 +220,27 @@
                         android:layout_marginTop="2dp"
                         android:gravity="center"
                         android:lineSpacingExtra="2dp"
-                        android:textColor="#FDE68A"
+                        android:textColor="@color/panel_warning"
                         android:textSize="13sp"
                         android:textStyle="bold"
                         tools:text="Drink water and stretch for 30 seconds" />
+
+                    <TextView
+                        android:id="@+id/btn_shield_open_replacement"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_overlay_limit_chip"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="14dp"
+                        android:text="Open Wikipedia →"
+                        android:textColor="#A7F3D0"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold"
+                        android:visibility="gone"
+                        tools:visibility="visible" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -245,7 +262,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center"
-                    android:textColor="#FDE68A"
+                    android:textColor="@color/panel_warning"
                     android:textSize="13sp"
                     android:textStyle="bold"
                     tools:text="Pick your trigger, then HOLD for one slow breath" />
@@ -255,7 +272,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:textColor="#67E8F9"
+                    android:textColor="@color/panel_info"
                     android:textSize="12sp"
                     android:textStyle="bold"
                     android:visibility="gone"
@@ -272,7 +289,7 @@
                     android:focusable="true"
                     android:gravity="center"
                     android:text="Actually, I'm good — Exit (+15 Spark)"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@android:color/white"
                     android:textSize="13.5sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
@@ -295,7 +312,7 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
-                        android:textColor="#FFFFFF"
+                        android:textColor="@color/panel_text"
                         android:textSize="12sp"
                         android:textStyle="bold"
                         tools:text="Bored" />
@@ -310,7 +327,7 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
-                        android:textColor="#FFFFFF"
+                        android:textColor="@color/panel_text"
                         android:textSize="12sp"
                         android:textStyle="bold"
                         tools:text="Stressed" />
@@ -325,7 +342,7 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
-                        android:textColor="#FFFFFF"
+                        android:textColor="@color/panel_text"
                         android:textSize="12sp"
                         android:textStyle="bold"
                         tools:text="Specific" />
@@ -340,7 +357,7 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
-                        android:textColor="#FFFFFF"
+                        android:textColor="@color/panel_text"
                         android:textSize="12sp"
                         android:textStyle="bold"
                         tools:text="Habit" />
@@ -356,7 +373,7 @@
                     android:focusable="true"
                     android:gravity="center"
                     android:text="Press &amp; hold 10s"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/panel_text"
                     android:textSize="13sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
@@ -374,7 +391,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center"
-                        android:textColor="#E0E7FF"
+                        android:textColor="@color/panel_text"
                         android:textSize="14sp"
                         android:textStyle="bold"
                         tools:text="I protect my focus and rest" />
@@ -391,8 +408,8 @@
                         android:longClickable="false"
                         android:paddingHorizontal="12dp"
                         android:singleLine="true"
-                        android:textColor="#FFFFFF"
-                        android:textColorHint="#94A3B8"
+                        android:textColor="@color/panel_text"
+                        android:textColorHint="@color/panel_muted"
                         android:textSize="14sp" />
 
                     <TextView
@@ -401,7 +418,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:gravity="center"
-                        android:textColor="#94A3B8"
+                        android:textColor="@color/panel_muted"
                         android:textSize="11.5sp"
                         tools:text="0 / 27 characters matched" />
 
@@ -417,7 +434,7 @@
                         android:focusable="true"
                         android:gravity="center"
                         android:text="Unlock dimmed clips"
-                        android:textColor="#E0E7FF"
+                        android:textColor="@color/panel_text"
                         android:textSize="13sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -436,7 +453,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center"
-                        android:textColor="#A7F3D0"
+                        android:textColor="@color/panel_success"
                         android:textSize="13sp"
                         android:textStyle="bold"
                         tools:text="Slide to commit: 2 Reels, then Drink water → (0%)" />
@@ -462,7 +479,7 @@
                     android:gravity="center"
                     android:paddingHorizontal="12dp"
                     android:text="Prefer a 12s calm hold instead?"
-                    android:textColor="#B49CFF"
+                    android:textColor="@color/panel_primary"
                     android:textSize="12sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
@@ -478,7 +495,7 @@
                     android:focusable="true"
                     android:gravity="center"
                     android:text="Never mind — I'll take a break"
-                    android:textColor="#A7F3D0"
+                    android:textColor="@color/panel_success"
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -507,7 +524,7 @@
                         android:focusable="true"
                         android:gravity="center"
                         android:text="5m Break"
-                        android:textColor="#A7F3D0"
+                        android:textColor="@color/panel_success"
                         android:textSize="12.5sp"
                         android:textStyle="bold" />
 
@@ -522,7 +539,7 @@
                         android:focusable="true"
                         android:gravity="center"
                         android:text="1m Break"
-                        android:textColor="#E0E7FF"
+                        android:textColor="@color/panel_text"
                         android:textSize="12.5sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -536,7 +553,7 @@
                     android:focusable="true"
                     android:gravity="center"
                     android:text="Take one 10s calming breath"
-                    android:textColor="#C7D2FE"
+                    android:textColor="@color/panel_secondary"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
 
@@ -551,7 +568,7 @@
                     android:focusable="true"
                     android:gravity="center"
                     android:text="Done for now (+15 Spark)"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@android:color/white"
                     android:textSize="15.5sp"
                     android:textStyle="bold" />
             </LinearLayout>

@@ -13,6 +13,7 @@ import com.scrollbuddy.app.data.AppDatabase;
 import com.scrollbuddy.app.data.DailyCount;
 import com.scrollbuddy.app.ui.MainActivity;
 import com.scrollbuddy.app.utils.PrefsHelper;
+import com.scrollbuddy.app.utils.AppearanceManager;
 
 public class ScrollBuddyWidgetProvider extends AppWidgetProvider {
 
@@ -51,7 +52,7 @@ public class ScrollBuddyWidgetProvider extends AppWidgetProvider {
             int limit = Math.max(1, prefs.getDailyLimit());
             int streak = com.scrollbuddy.app.utils.MindfulLogic.streak(
                     AppDatabase.getInstance(appContext).dailyCountDao().getRecentDaysSync(),
-                    java.time.LocalDate.now(), limit);
+                    java.time.LocalDate.now(), prefs::getDailyLimitForDate);
             float ratio = (float) total / limit;
             String mood = ratio >= 1 ? "Sleepy" : ratio >= .8f ? "Concerned" : ratio >= .5f ? "Curious" : "Calm";
 
@@ -64,7 +65,8 @@ public class ScrollBuddyWidgetProvider extends AppWidgetProvider {
             );
 
             for (int widgetId : appWidgetIds) {
-                RemoteViews views = new RemoteViews(appContext.getPackageName(), R.layout.widget_scrollbuddy);
+                RemoteViews views = new RemoteViews(appContext.getPackageName(), AppearanceManager.isDark(appContext)
+                        ? R.layout.widget_scrollbuddy : R.layout.widget_scrollbuddy_light);
                 views.setTextViewText(R.id.tv_widget_total, String.valueOf(total));
                 views.setTextViewText(R.id.tv_widget_status, mood + " · " + streak + "d");
                 views.setTextViewText(R.id.tv_widget_limit, "/ " + limit + " today");

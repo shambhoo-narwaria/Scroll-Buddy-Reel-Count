@@ -32,6 +32,9 @@ import com.scrollbuddy.app.service.FloatingOverlayService;
 import com.scrollbuddy.app.utils.NotificationHelper;
 import com.scrollbuddy.app.utils.PermissionHelper;
 import com.scrollbuddy.app.utils.PrefsHelper;
+import com.scrollbuddy.app.utils.AppearanceManager;
+import com.scrollbuddy.app.utils.GradualLimitPlan;
+import com.scrollbuddy.app.utils.MindfulLogic;
 import com.scrollbuddy.app.widget.ScrollBuddyWidgetProvider;
 
 import java.time.LocalDate;
@@ -51,6 +54,10 @@ public class MainActivity extends AppCompatActivity {
     private String observedDate;
     private int currentTotalCount = 0;
     private int currentStreakDays = 0;
+    private int replacementShuffleOffset = 0;
+    private String selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_ALL;
+    private int currentTabNavId = R.id.nav_home;
+    private List<DailyCount> streakRecords;
     private boolean isUpdatingSwitches = false;
     private boolean askedNotificationOnce = false;
     private boolean checklistManuallyToggled = false;
@@ -70,6 +77,19 @@ public class MainActivity extends AppCompatActivity {
         animator.start();
     }
     private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable dayChange = new Runnable() {
+        @Override public void run() {
+            if (!AppDatabase.getTodayDateString().equals(observedDate)) currentTotalCount = 0;
+            ensureTodayObserved();
+            updateDailyLimitUi(currentTotalCount);
+            if (streakRecords != null) updateMindfulStreak(streakRecords);
+            ScrollBuddyWidgetProvider.requestUpdate(getApplicationContext());
+            java.time.ZonedDateTime now = java.time.ZonedDateTime.now();
+            long delay = java.time.Duration.between(now,
+                    now.toLocalDate().plusDays(1).atStartOfDay(now.getZone())).toMillis();
+            uiHandler.postDelayed(this, Math.max(1000, delay));
+        }
+    };
     private final Runnable breakStatus = new Runnable() {
         @Override public void run() {
             long now = System.currentTimeMillis();
@@ -129,6 +149,10 @@ public class MainActivity extends AppCompatActivity {
         setupPermissionButtons();
         setupControls();
         setupBottomNav();
+        if (savedInstanceState != null) {
+            int tab = savedInstanceState.getInt("selected_tab", R.id.nav_home);
+            binding.bottomNav.setSelectedItemId(tab);
+        }
         observeTodayCounts();
         observeStreak();
 
@@ -141,6 +165,7 @@ public class MainActivity extends AppCompatActivity {
             com.scrollbuddy.app.utils.HapticHelper.vibrateSoftPurr(this, prefsHelper);
         });
         binding.btnQuickLimit.setOnClickListener(v -> showEditLimitDialog());
+        binding.btnGradualPlan.setOnClickListener(v -> showGradualPlan());
         binding.btnQuickFocus.setOnClickListener(v -> {
             boolean next = !prefsHelper.isManualFocusModeActive();
             prefsHelper.setManualFocusModeActive(next);
@@ -187,6 +212,8 @@ public class MainActivity extends AppCompatActivity {
         syncSwitchesWithState();
         updateDailyLimitUi(currentTotalCount);
         updateWatchTimeUi();
+        uiHandler.removeCallbacks(dayChange);
+        uiHandler.post(dayChange);
     }
 
     @Override protected void onPause() {
@@ -196,6 +223,11 @@ public class MainActivity extends AppCompatActivity {
         if (displayedCounts[2] >= 0) binding.tvTotalCount.setText(String.valueOf(displayedCounts[2]));
         uiHandler.removeCallbacksAndMessages(null);
         super.onPause();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt("selected_tab", binding.bottomNav.getSelectedItemId());
     }
 
     private void updateWatchTimeUi() {
@@ -273,6 +305,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showTab(int navId) {
+        currentTabNavId = navId;
         boolean home = navId == R.id.nav_home;
         boolean companion = navId == R.id.nav_companion;
         boolean settings = navId == R.id.nav_settings;
@@ -280,7 +313,14 @@ public class MainActivity extends AppCompatActivity {
         setSectionVisible(binding.sectionQuickActions, home);
         setSectionVisible(binding.sectionSplit, home);
         setSectionVisible(binding.sectionLimit, home);
+        setSectionVisible(binding.sectionReplacements, home);
         setSectionVisible(binding.sectionChecklist, home);
+        if (!home) {
+            binding.cardSlipRecovery.setVisibility(View.GONE);
+            binding.cardTaperCoach.setVisibility(View.GONE);
+        } else if (streakRecords != null) {
+            updateMindfulStreak(streakRecords);
+        }
         setSectionVisible(binding.sectionCompanion, companion);
         setSectionVisible(binding.sectionSettings, settings);
     }
@@ -300,6 +340,12 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setupControls() {
+        binding.appearanceModes.check(AppearanceManager.isDark(this) ? R.id.mode_dark : R.id.mode_light);
+        binding.appearanceModes.addOnButtonCheckedListener((group, checkedId, checked) -> {
+            if (!checked) return;
+            boolean dark = checkedId == R.id.mode_dark;
+            if (dark != AppearanceManager.isDark(this)) AppearanceManager.setDark(this, dark);
+        });
         binding.btnControlsExpand.setOnClickListener(v -> {
             boolean open = binding.layoutMindfulControls.getVisibility() != View.VISIBLE;
             binding.layoutMindfulControls.setVisibility(open ? View.VISIBLE : View.GONE);
@@ -460,14 +506,106 @@ public class MainActivity extends AppCompatActivity {
         binding.btnResetToday.setOnClickListener(v -> showResetTodayDialog());
         binding.btnClearAllData.setOnClickListener(v -> showClearAllLocalDataDialog());
         binding.btnNightWindow.setOnClickListener(v -> showNightWindowDialog());
-        binding.btnRecoveryKeep.setOnClickListener(v -> binding.cardSlipRecovery.setVisibility(View.GONE));
+        binding.btnRecoveryKeep.setOnClickListener(v -> {
+            prefsHelper.markSlipRecoveryDismissedForDate(AppDatabase.getTodayDateString());
+            binding.cardSlipRecovery.setVisibility(View.GONE);
+        });
         binding.btnRecoveryAdjust.setOnClickListener(v -> {
+            prefsHelper.markSlipRecoveryDismissedForDate(AppDatabase.getTodayDateString());
             binding.cardSlipRecovery.setVisibility(View.GONE);
             showEditLimitDialog();
         });
 
+        setupReplacementHub();
+
         binding.btnViewHistory.setOnClickListener(v ->
                 startActivity(new Intent(this, HistoryActivity.class)));
+    }
+
+    private void setupReplacementHub() {
+        binding.btnShuffleReplacements.setOnClickListener(v -> {
+            replacementShuffleOffset += 3;
+            renderReplacementItems();
+        });
+        binding.chipGroupReplacementCat.setOnCheckedStateChangeListener((group, checkedIds) -> {
+            if (checkedIds == null || checkedIds.isEmpty()) return;
+            int id = checkedIds.get(0);
+            if (id == R.id.chip_rep_learn) {
+                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_LEARN;
+            } else if (id == R.id.chip_rep_read) {
+                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_READ;
+            } else if (id == R.id.chip_rep_calm) {
+                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_CALM;
+            } else if (id == R.id.chip_rep_move) {
+                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_MOVE;
+            } else if (id == R.id.chip_rep_connect) {
+                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_CONNECT;
+            } else {
+                selectedReplacementCategory = com.scrollbuddy.app.utils.ReplacementCatalog.CAT_ALL;
+            }
+            replacementShuffleOffset = 0;
+            renderReplacementItems();
+        });
+        renderReplacementItems();
+    }
+
+    private void renderReplacementItems() {
+        android.widget.LinearLayout container = binding.layoutReplacementItems;
+        container.removeAllViews();
+        List<com.scrollbuddy.app.utils.ReplacementCatalog.Item> pool =
+                com.scrollbuddy.app.utils.ReplacementCatalog.getByCategory(selectedReplacementCategory);
+        if (pool.isEmpty()) return;
+        float d = getResources().getDisplayMetrics().density;
+        int showCount = Math.min(3, pool.size());
+        for (int i = 0; i < showCount; i++) {
+            final com.scrollbuddy.app.utils.ReplacementCatalog.Item item =
+                    pool.get((replacementShuffleOffset + i) % pool.size());
+            android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+            row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setBackgroundResource(R.drawable.bg_kpi_tile_lavender);
+            int padH = Math.round(12 * d);
+            int padV = Math.round(10 * d);
+            row.setPadding(padH, padV, padH, padV);
+            android.widget.LinearLayout.LayoutParams rlp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.topMargin = i == 0 ? 0 : Math.round(8 * d);
+            row.setLayoutParams(rlp);
+
+            android.widget.LinearLayout textCol = new android.widget.LinearLayout(this);
+            textCol.setOrientation(android.widget.LinearLayout.VERTICAL);
+            android.widget.LinearLayout.LayoutParams tlp = new android.widget.LinearLayout.LayoutParams(
+                    0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            tlp.setMarginEnd(Math.round(8 * d));
+            textCol.setLayoutParams(tlp);
+
+            TextView title = new TextView(this);
+            title.setText(item.emoji + " " + item.title);
+            title.setTextColor(ContextCompat.getColor(this, R.color.md_theme_onSurface));
+            title.setTextSize(13f);
+            title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+            textCol.addView(title);
+
+            TextView sub = new TextView(this);
+            sub.setText(item.subtitle);
+            sub.setTextColor(ContextCompat.getColor(this, R.color.md_theme_onSurfaceVariant));
+            sub.setTextSize(11.5f);
+            textCol.addView(sub);
+
+            TextView action = new TextView(this);
+            action.setText(item.actionLabel);
+            action.setTextColor(ContextCompat.getColor(this, R.color.md_theme_primary));
+            action.setTextSize(11.5f);
+            action.setTypeface(action.getTypeface(), android.graphics.Typeface.BOLD);
+
+            row.addView(textCol);
+            row.addView(action);
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(v -> com.scrollbuddy.app.utils.ReplacementCatalog.launch(this, item));
+            container.addView(row);
+        }
     }
 
     private void syncSwitchesWithState() {
@@ -607,27 +745,58 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateMindfulStreak(List<DailyCount> records) {
+        streakRecords = records;
         int limit = prefsHelper.getDailyLimit();
         int freezes = prefsHelper.getStreakFreezesAvailable();
-        int streak = com.scrollbuddy.app.utils.MindfulLogic.streakWithFreeze(records, LocalDate.now(), limit, freezes);
+        int streak = MindfulLogic.streakWithFreeze(records, LocalDate.now(), prefsHelper::getDailyLimitForDate, freezes);
         currentStreakDays = streak;
         binding.tvMindfulStreak.setText(streak + "d streak" + (freezes > 0 ? " ❄" : ""));
-        int best = com.scrollbuddy.app.utils.MindfulLogic.longestStreak(records, limit);
+        int best = MindfulLogic.longestStreak(records, prefsHelper::getDailyLimitForDate);
         int spark = prefsHelper.getSparkPoints();
         String badges = best >= 7 ? "First Mindful Day · 3-Day Streak · 7-Day Streak · Under-Limit Champion"
                 : best >= 3 ? "First Mindful Day · 3-Day Streak"
                 : best >= 1 ? "First Mindful Day" : "Complete an under-limit day to earn your first badge";
         binding.tvMilestones.setText("Mindful milestones · ✨ " + spark + " Spark · ❄ " + freezes + " Freeze\n" + badges);
+        String today = AppDatabase.getTodayDateString();
+        boolean onHomeTab = currentTabNavId == R.id.nav_home;
         boolean freezeSaved = com.scrollbuddy.app.utils.MindfulLogic.didFreezeSaveYesterday(
-                records, LocalDate.now(), limit, freezes);
-        if (freezeSaved && binding.cardSlipRecovery.getTag() == null) {
+                records, LocalDate.now(), prefsHelper.getDailyLimitForDate(LocalDate.now().minusDays(1).toString()), freezes);
+        boolean dismissedToday = prefsHelper.isSlipRecoveryDismissedForDate(today);
+        if (onHomeTab && freezeSaved && !dismissedToday) {
             binding.tvSlipRecoveryMsg.setText(String.format(Locale.getDefault(),
                     "One rough night doesn't erase your %d-day streak (Freeze bridged yesterday).", streak));
             binding.btnRecoveryKeep.setText("Keep " + limit + "-clip goal");
             binding.cardSlipRecovery.setVisibility(View.VISIBLE);
-            binding.cardSlipRecovery.setTag(Boolean.TRUE);
-        } else if (!freezeSaved) {
+        } else {
             binding.cardSlipRecovery.setVisibility(View.GONE);
+        }
+
+        // Adaptive Step-Down Habit Taper Coach (only on Home tab, once per day)
+        MindfulLogic.StepDownRecommendation taper = MindfulLogic.computeStepDownRecommendation(
+                records, LocalDate.now(), limit);
+        if (onHomeTab && taper != null && !prefsHelper.isTaperDismissedForDate(today)) {
+            binding.tvTaperCoachMsg.setText(taper.reason);
+            binding.btnTaperAccept.setText("Step down to " + taper.recommendedLimit + "/day (+10 ✨)");
+            binding.btnTaperDismiss.setText("Keep " + taper.currentLimit + "/day");
+            binding.btnTaperAccept.setOnClickListener(v -> {
+                prefsHelper.setDailyLimit(taper.recommendedLimit);
+                prefsHelper.addSparkPoints(MindfulLogic.TAPER_ACCEPT_SPARK_BONUS);
+                prefsHelper.markTaperDismissedForDate(today);
+                binding.cardTaperCoach.setVisibility(View.GONE);
+                updateDailyLimitUi(currentTotalCount);
+                ScrollBuddyWidgetProvider.requestUpdate(getApplicationContext());
+                Toast.makeText(this,
+                        "Goal stepped down to " + taper.recommendedLimit + "/day · +"
+                                + MindfulLogic.TAPER_ACCEPT_SPARK_BONUS + " Spark ✨",
+                        Toast.LENGTH_SHORT).show();
+            });
+            binding.btnTaperDismiss.setOnClickListener(v -> {
+                prefsHelper.markTaperDismissedForDate(today);
+                binding.cardTaperCoach.setVisibility(View.GONE);
+            });
+            binding.cardTaperCoach.setVisibility(View.VISIBLE);
+        } else {
+            binding.cardTaperCoach.setVisibility(View.GONE);
         }
         if (streak >= 3 && binding.tvMindfulStreak.getTag() == null) {
             binding.tvMindfulStreak.setTag(Boolean.TRUE);
@@ -693,9 +862,9 @@ public class MainActivity extends AppCompatActivity {
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Accessibility Service Disclosure")
                 .setMessage("ScrollBuddy uses Android's Accessibility Service strictly to detect when you are viewing Instagram Reels or YouTube Shorts so it can count clips and show mindful breaks.\n\n"
-                        + "• Only Instagram and YouTube layout structure is inspected.\n"
-                        + "• Private messages, passwords, typed text, and screenshots are NEVER read or stored.\n"
-                        + "• 100% offline — zero data ever leaves your device.\n"
+                        + "• Instagram and YouTube screen structure and visible labels are inspected to identify Reels and Shorts.\n"
+                        + "• Visible Short titles may be compared temporarily to detect a change. Titles and screenshots are not saved.\n"
+                        + "• Counts and settings are stored locally. CSV export is available only when you choose it.\n"
                         + "• You can disable this permission anytime in Android Settings.")
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton("Continue to Settings", (d, w) ->
@@ -752,6 +921,7 @@ public class MainActivity extends AppCompatActivity {
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton("Clear All", (d, w) -> {
                     prefsHelper.clearAllLocalData();
+                    getSharedPreferences("history_experiment", MODE_PRIVATE).edit().clear().apply();
                     prefsHelper.bumpResetVersion();
                     FloatingOverlayService.hideLimitShield(this);
                     FloatingOverlayService.dismissPreEntryCard(this);
@@ -810,6 +980,24 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateDailyLimitUi(int totalCount) {
         int dailyLimit = prefsHelper.getDailyLimit();
+        binding.tvLimitCheckpoint.setText(totalCount >= dailyLimit ? R.string.checkpoint_reached
+                : totalCount >= dailyLimit * .8 ? R.string.checkpoint_near
+                : totalCount >= dailyLimit * .5 ? R.string.checkpoint_half : R.string.checkpoint_start);
+        GradualLimitPlan plan = prefsHelper.getGradualPlan();
+        binding.btnGradualPlan.setText(plan == null ? R.string.gradual_setup : R.string.gradual_manage);
+        binding.tvGradualStatus.setVisibility(plan == null ? View.GONE : View.VISIBLE);
+        if (plan != null) {
+            long today = LocalDate.now().toEpochDay();
+            long next = plan.nextChangeDay(today);
+            if (plan.isPaused()) {
+                binding.tvGradualStatus.setText(getString(R.string.gradual_status_paused, dailyLimit, plan.target));
+            } else if (next == Long.MAX_VALUE) {
+                binding.tvGradualStatus.setText(getString(R.string.gradual_status_done, plan.target));
+            } else {
+                binding.tvGradualStatus.setText(getString(R.string.gradual_status_next, dailyLimit,
+                        plan.limitOn(next), LocalDate.ofEpochDay(next).toString(), plan.target));
+            }
+        }
         binding.tvLimitProgress.setText(
                 getString(R.string.limit_progress_format, totalCount, dailyLimit));
 
@@ -927,6 +1115,92 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void refreshGoalUi() {
+        updateDailyLimitUi(currentTotalCount);
+        if (streakRecords != null) updateMindfulStreak(streakRecords);
+        ScrollBuddyWidgetProvider.requestUpdate(getApplicationContext());
+    }
+
+    private static int readNumber(TextInputEditText field) {
+        try {
+            return field.getText() == null ? -1 : Integer.parseInt(field.getText().toString().trim());
+        } catch (NumberFormatException ignored) { return -1; }
+    }
+
+    private void showGradualPlan() {
+        GradualLimitPlan plan = prefsHelper.getGradualPlan();
+        int current = prefsHelper.getDailyLimit();
+        if (plan != null) {
+            boolean complete = current == plan.target;
+            MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.gradual_title)
+                    .setMessage(binding.tvGradualStatus.getText())
+                    .setNegativeButton(R.string.cancel, null)
+                    .setNeutralButton(R.string.gradual_stop, (d, w) -> new MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.gradual_stop)
+                            .setMessage(getString(R.string.gradual_stop_message, prefsHelper.getDailyLimit()))
+                            .setNegativeButton(R.string.cancel, null)
+                            .setPositiveButton(R.string.gradual_stop, (confirm, which) -> {
+                                prefsHelper.stopGradualPlan();
+                                refreshGoalUi();
+                            }).show());
+            if (!complete) {
+                builder.setPositiveButton(plan.isPaused() ? R.string.gradual_resume : R.string.gradual_pause,
+                        (d, w) -> {
+                            prefsHelper.setGradualPlanPaused(!plan.isPaused());
+                            refreshGoalUi();
+                        });
+            }
+            builder.show();
+            return;
+        }
+        if (current <= 1) {
+            Toast.makeText(this, R.string.gradual_invalid, Toast.LENGTH_LONG).show();
+            return;
+        }
+        View view = LayoutInflater.from(this).inflate(R.layout.dialog_gradual_limit, null);
+        TextView intro = view.findViewById(R.id.tv_gradual_intro);
+        TextView preview = view.findViewById(R.id.tv_gradual_preview);
+        TextInputEditText target = view.findViewById(R.id.et_gradual_target);
+        TextInputEditText step = view.findViewById(R.id.et_gradual_step);
+        TextInputEditText interval = view.findViewById(R.id.et_gradual_interval);
+        intro.setText(getString(R.string.gradual_intro, current));
+        int defaultStep = Math.max(1, current / 10);
+        target.setText(String.valueOf(Math.max(1, current - 3 * defaultStep)));
+        step.setText(String.valueOf(defaultStep));
+        interval.setText("1");
+        Runnable updatePreview = () -> {
+            int t = readNumber(target), s = readNumber(step), n = readNumber(interval);
+            if (t < 1 || t >= current || s < 1 || s > 9999 || n < 1 || n > 30) {
+                preview.setText(R.string.gradual_invalid);
+            } else {
+                preview.setText(getString(R.string.gradual_preview, Math.max(t, current - s), n, t));
+            }
+        };
+        android.text.TextWatcher watcher = new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { updatePreview.run(); }
+            @Override public void afterTextChanged(android.text.Editable s) { }
+        };
+        target.addTextChangedListener(watcher);
+        step.addTextChangedListener(watcher);
+        interval.addTextChangedListener(watcher);
+        updatePreview.run();
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this).setTitle(R.string.gradual_title)
+                .setView(view).setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.gradual_start, null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (prefsHelper.getDailyLimit() != current || !prefsHelper.startGradualPlan(
+                    readNumber(target), readNumber(step), readNumber(interval))) {
+                preview.setText(R.string.gradual_invalid);
+                return;
+            }
+            dialog.dismiss();
+            refreshGoalUi();
+        }));
+        dialog.show();
+    }
+
     private void showEditLimitDialog() {
         View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_edit_limit, null);
         TextInputLayout inputLayout = dialogView.findViewById(R.id.til_daily_limit);
@@ -993,7 +1267,7 @@ public class MainActivity extends AppCompatActivity {
                     inputLayout.setError(getString(R.string.edit_limit_invalid_error));
                     return;
                 }
-                prefsHelper.setDailyLimit(newLimit);
+                if (newLimit != oldDaily) prefsHelper.setDailyLimit(newLimit);
                 int newIg = oldIg;
                 int newYt = oldYt;
                 int newTime = oldTime;
@@ -1032,9 +1306,8 @@ public class MainActivity extends AppCompatActivity {
                     prefsHelper.setLastNotifiedDate("");
                     FloatingOverlayService.hideLimitShield(this);
                 }
-                updateDailyLimitUi(currentTotalCount);
+                refreshGoalUi();
                 updateWatchTimeUi();
-                ScrollBuddyWidgetProvider.requestUpdate(getApplicationContext());
                 dialog.dismiss();
             } catch (NumberFormatException e) {
                 inputLayout.setError(getString(R.string.edit_limit_invalid_error));

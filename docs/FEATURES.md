@@ -99,9 +99,13 @@
 - **Use Case Name:** Calm Nervous-System Reset Before Unlocking
 - **Use Case:** Guides the user through a 10-second inhale/hold/exhale animation synced with CuteBot and a pulsing ring. Enabling **Strict Mode** locks the snooze option until the 10-second breathing cycle completes.
 
-### 4.8 Rotating Break Suggestions & Custom "My Break Idea"
-- **Use Case Name:** Healthy Replacement Habit Prompting
-- **Use Case:** Displays 8 rotating real-world activity suggestions (hydration, 20-20-20 eye rest, stretching, reading) inside the Limit Break Shield, or lets the user set their own personalized **My Break Idea**.
+### 4.8 Direct-Link "Do This Instead" Replacement Hub & Custom Break Idea
+- **Use Case Name:** Trigger-Matched Substitution Habits With Direct Links
+- **Use Case:** Recommends 15 curated healthy alternatives across **Learn, Read, Calm, Move, and Connect** (Wikipedia Random, TED-Ed, Khan Academy, Duolingo, Project Gutenberg, Longreads, Hacker News, Rain Sounds, 4-7-8 Breathing, Desk Stretches, Walk/Water Timers, Messages, Dialer) with **1-tap direct links** right on the Home tab and inside the Limit Break Shield (matched to late night or your last snooze trigger), while still supporting a custom **My Break Idea** and keeping ScrollBuddy 100% offline.
+
+### 4.9 Adaptive Step-Down Habit Taper Coach
+- **Use Case Name:** Gradual Activity-Based Limit Reduction
+- **Use Case:** Analyzes your recent 3–7 day activity and, once you stay under your current cap for 2+ days (or average ≤85% of your cap), offers a gentle **10%–15% step-down** card on Home with 1-tap opt-in (`+10 Spark`) and once-per-day dismissal so heavy scrolling habits shrink sustainably without burnout.
 
 ---
 

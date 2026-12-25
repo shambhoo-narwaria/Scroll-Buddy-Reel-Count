@@ -184,7 +184,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
-        android:text="Increasing any limit resets today's snoozes, cooldown wall &amp; CuteBot energy."
+        android:text="Changing the combined limit stops a gradual plan. Increasing a limit resets today’s snoozes, cooldown wall and CuteBot energy."
         android:textColor="@color/md_theme_onSurfaceVariant"
         android:textSize="11sp" />
 

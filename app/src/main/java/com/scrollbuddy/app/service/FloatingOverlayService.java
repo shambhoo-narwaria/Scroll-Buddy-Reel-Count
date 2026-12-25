@@ -35,10 +35,37 @@ import com.scrollbuddy.app.ui.ParachuteBotView;
 import com.scrollbuddy.app.ui.MainActivity;
 import com.scrollbuddy.app.utils.PermissionHelper;
 import com.scrollbuddy.app.utils.PrefsHelper;
+import com.scrollbuddy.app.utils.AppearanceManager;
 
 import java.util.Locale;
 
 public class FloatingOverlayService extends Service {
+
+    private static volatile FloatingOverlayService instance;
+    private Context appearanceContext;
+
+    private LayoutInflater appearanceInflater() { return LayoutInflater.from(appearanceContext); }
+    private int appearanceColor(int resource) { return appearanceContext.getColor(resource); }
+
+    /** Refresh the floating pill when the setting changes while the service is running. */
+    public static void refreshAppearance() {
+        FloatingOverlayService service = instance;
+        if (service == null) return;
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (instance != service) return;
+            service.appearanceContext = AppearanceManager.themedContext(service);
+            if (service.accentAnimator != null) service.accentAnimator.cancel();
+            if (service.windowManager != null && service.isOverlayAdded && service.overlayView != null) {
+                try { service.windowManager.removeView(service.overlayView); } catch (IllegalArgumentException ignored) { }
+                service.isOverlayAdded = false;
+            }
+            service.overlayView = null;
+            service.accentTier = -1;
+            service.lastWasPillShown = false;
+            service.setupOverlayView();
+            service.updateOverlayVisibility();
+        });
+    }
 
     public static final String ACTION_START = "com.scrollbuddy.app.action.OVERLAY_START";
     public static final String ACTION_STOP = "com.scrollbuddy.app.action.OVERLAY_STOP";
@@ -149,7 +176,7 @@ public class FloatingOverlayService extends Service {
             int breakSec = com.scrollbuddy.app.utils.MindfulLogic.secondsRemaining(prefsHelper.getMindfulBreakEnd(), now);
             if (breakSec > 0) {
                 limitChipText.setText(String.format(Locale.getDefault(), "%d:%02d break", breakSec / 60, breakSec % 60));
-                limitChipText.setTextColor(0xFF86EFAC);
+                limitChipText.setTextColor(appearanceColor(R.color.panel_success));
                 mainHandler.postDelayed(this, 1000L);
                 return;
             }
@@ -158,7 +185,7 @@ public class FloatingOverlayService extends Service {
             int reelsLeft = snoozeOn ? prefsHelper.getSnoozeReelsRemaining() : 0;
             if (snoozeOn) {
                 limitChipText.setText(reelsLeft == 1 ? "Last clip · 1 left" : reelsLeft + " clips left");
-                limitChipText.setTextColor(0xFFFCD34D);
+                limitChipText.setTextColor(appearanceColor(R.color.panel_warning));
                 mainHandler.postDelayed(this, 1000L);
                 return;
             }
@@ -166,7 +193,7 @@ public class FloatingOverlayService extends Service {
             int snoozeSec = com.scrollbuddy.app.utils.MindfulLogic.secondsRemaining(prefsHelper.getLimitShieldSnoozeUntil(), now);
             if (snoozeSec > 0) {
                 limitChipText.setText(String.format(Locale.getDefault(), "%d:%02d snooze", snoozeSec / 60, snoozeSec % 60));
-                limitChipText.setTextColor(0xFFFCD34D);
+                limitChipText.setTextColor(appearanceColor(R.color.panel_warning));
                 mainHandler.postDelayed(this, 1000L);
                 return;
             }
@@ -175,7 +202,7 @@ public class FloatingOverlayService extends Service {
             int limit = Math.max(1, prefsHelper.getDailyLimit());
             limitChipText.setText(total + "/" + limit);
             float ratio = (float) total / limit;
-            limitChipText.setTextColor(ratio >= 1.0f ? 0xFFFCA5A5 : ratio >= 0.80f ? 0xFFFCD34D : 0xFFCBD5E1);
+            limitChipText.setTextColor(ratio >= 1.0f ? appearanceColor(R.color.panel_danger) : ratio >= 0.80f ? appearanceColor(R.color.panel_warning) : appearanceColor(R.color.panel_muted));
         }
     };
 
@@ -297,15 +324,15 @@ public class FloatingOverlayService extends Service {
                 int reelsLeft = snoozeActive ? prefsHelper.getSnoozeReelsRemaining() : 0;
                 if (snoozeActive) {
                     limitChipText.setText(reelsLeft == 1 ? "Last clip · 1 left" : reelsLeft + " clips left");
-                    limitChipText.setTextColor(0xFFFCD34D);
+                    limitChipText.setTextColor(appearanceColor(R.color.panel_warning));
                 } else if (prefsHelper.getMindfulBreakEnd() <= nowMs && prefsHelper.getLimitShieldSnoozeUntil() <= nowMs) {
                     limitChipText.setText(total + "/" + limit);
                     if (ratio >= 1.0f) {
-                        limitChipText.setTextColor(0xFFFCA5A5);
+                        limitChipText.setTextColor(appearanceColor(R.color.panel_danger));
                     } else if (ratio >= 0.80f) {
-                        limitChipText.setTextColor(0xFFFCD34D);
+                        limitChipText.setTextColor(appearanceColor(R.color.panel_warning));
                     } else {
-                        limitChipText.setTextColor(0xFFCBD5E1);
+                        limitChipText.setTextColor(appearanceColor(R.color.panel_muted));
                     }
                 }
             }
@@ -440,6 +467,8 @@ public class FloatingOverlayService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        instance = this;
+        appearanceContext = AppearanceManager.themedContext(this);
         android.content.IntentFilter screenFilter = new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
         screenFilter.addAction(Intent.ACTION_SCREEN_ON);
         registerReceiver(screenReceiver, screenFilter);
@@ -701,7 +730,7 @@ public class FloatingOverlayService extends Service {
             return true;
         }
 
-        roamingView = LayoutInflater.from(this).inflate(R.layout.layout_roaming_bot, null);
+        roamingView = appearanceInflater().inflate(R.layout.layout_roaming_bot, null);
         roamingBotView = roamingView.findViewById(R.id.cute_bot_roaming);
         roamingBubbleText = roamingView.findViewById(R.id.tv_roaming_bubble);
         roamingActionsView = roamingView.findViewById(R.id.roaming_actions);
@@ -1536,7 +1565,7 @@ public class FloatingOverlayService extends Service {
             return;
         }
 
-        shieldView = LayoutInflater.from(this).inflate(R.layout.layout_limit_shield, null);
+        shieldView = appearanceInflater().inflate(R.layout.layout_limit_shield, null);
         View card = shieldView.findViewById(R.id.shield_card);
         shieldBotView = shieldView.findViewById(R.id.cute_bot_shield);
         shieldRing = shieldView.findViewById(R.id.shield_breath_ring);
@@ -1597,7 +1626,7 @@ public class FloatingOverlayService extends Service {
             energyChip.setText(String.format(Locale.getDefault(),
                     "⚡ %d%% · %d/%d unlocks",
                     botEnergy, snoozesUsed, com.scrollbuddy.app.utils.MindfulLogic.MAX_DAILY_SNOOZES));
-            energyChip.setTextColor(botEnergy <= 40 ? 0xFFFCA5A5 : botEnergy <= 70 ? 0xFFFCD34D : 0xFFA7F3D0);
+            energyChip.setTextColor(botEnergy <= 40 ? appearanceColor(R.color.panel_danger) : botEnergy <= 70 ? appearanceColor(R.color.panel_warning) : appearanceColor(R.color.panel_success));
         }
 
         int safeLimit = Math.max(1, dailyLimit);
@@ -1610,7 +1639,7 @@ public class FloatingOverlayService extends Service {
                     prefsHelper.getMindfulBreakEnd(), System.currentTimeMillis());
             countChip.setText(String.format(Locale.getDefault(),
                     "⏳ Break lock · %d:%02d left", remSec / 60, remSec % 60));
-            countChip.setTextColor(0xFFA7F3D0);
+            countChip.setTextColor(appearanceColor(R.color.panel_success));
             titleView.setText("Real-world break in progress 🌿");
             messageView.setText("Instagram & YouTube are locked until your break finishes. Enjoy the moment — CuteBot recharges +20% ⚡ when done!");
             ((TextView) takeBreakBtn).setText("Return Home & Finish Break ✨");
@@ -1649,10 +1678,27 @@ public class FloatingOverlayService extends Service {
         }
 
         String customAlt = prefsHelper.getCustomAlternative();
+        TextView openReplacementBtn = shieldView.findViewById(R.id.btn_shield_open_replacement);
         if (!customAlt.isEmpty()) {
             alternativeView.setText(customAlt);
+            if (openReplacementBtn != null) openReplacementBtn.setVisibility(View.GONE);
         } else {
-            alternativeView.setText(prompt[2]);
+            final com.scrollbuddy.app.utils.ReplacementCatalog.Item suggested =
+                    com.scrollbuddy.app.utils.ReplacementCatalog.pickForContext(
+                            hourNow, prefsHelper.getLastSnoozeReason(), idx);
+            alternativeView.setText(suggested.emoji + " " + suggested.title + "\n" + suggested.subtitle);
+            if (openReplacementBtn != null) {
+                openReplacementBtn.setText(suggested.actionLabel);
+                openReplacementBtn.setVisibility(View.VISIBLE);
+                openReplacementBtn.setOnClickListener(v -> {
+                    if (!breakActive) {
+                        prefsHelper.recordImmediateExit();
+                        rewardMindfulExit(today);
+                    }
+                    dismissLimitShield();
+                    com.scrollbuddy.app.utils.ReplacementCatalog.launch(this, suggested);
+                });
+            }
         }
 
         shieldBotView.setBotStyle(prefsHelper.getBotStyle());
@@ -1936,7 +1982,7 @@ public class FloatingOverlayService extends Service {
                                             overrideReady[0] = true;
                                             com.scrollbuddy.app.utils.HapticHelper.vibrateSoftThud(this, prefsHelper);
                                             emergencyHoldBtn.setText("Release to unlock 3 clips");
-                                            emergencyHoldBtn.setTextColor(0xFFA7F3D0);
+                                            emergencyHoldBtn.setTextColor(appearanceColor(R.color.panel_success));
                                             emergencyHoldBtn.setAlpha(1f);
                                         }
                                     });
@@ -2253,7 +2299,7 @@ public class FloatingOverlayService extends Service {
             });
             if (typingProgress != null) {
                 typingProgress.setText("0 / " + targetNorm.length() + " characters matched");
-                typingProgress.setTextColor(0xFF94A3B8);
+                typingProgress.setTextColor(appearanceColor(R.color.panel_muted));
             }
             if (typingUnlockBtn != null) {
                 typingUnlockBtn.setEnabled(false);
@@ -2295,7 +2341,7 @@ public class FloatingOverlayService extends Service {
                         typingProgress.setText(exact
                                 ? "Exact match! Ready to confirm."
                                 : matched + " / " + targetNorm.length() + " characters matched");
-                        typingProgress.setTextColor(exact ? 0xFFA7F3D0 : 0xFF94A3B8);
+                        typingProgress.setTextColor(exact ? appearanceColor(R.color.panel_success) : appearanceColor(R.color.panel_muted));
                     }
                     if (typingUnlockBtn != null) {
                         typingUnlockBtn.setEnabled(exact);
@@ -2303,6 +2349,7 @@ public class FloatingOverlayService extends Service {
                         typingUnlockBtn.setBackgroundResource(exact
                                 ? R.drawable.bg_shield_primary_btn
                                 : R.drawable.bg_overlay_limit_chip);
+                        typingUnlockBtn.setTextColor(exact ? 0xFFFFFFFF : appearanceColor(R.color.panel_text));
                     }
                 }
             };
@@ -2437,7 +2484,7 @@ public class FloatingOverlayService extends Service {
     private void presentPreEntryOverlay(String reason, boolean lateNight) {
         if (windowManager == null || !PermissionHelper.canDrawOverlays(this)
                 || isPreEntryAdded || isShieldAdded) return;
-        preEntryView = LayoutInflater.from(this).inflate(R.layout.layout_pre_entry_card, null);
+        preEntryView = appearanceInflater().inflate(R.layout.layout_pre_entry_card, null);
         TextView reasonTv = preEntryView.findViewById(R.id.tv_pre_entry_reason);
         TextView titleTv = preEntryView.findViewById(R.id.tv_pre_entry_title);
         TextView subTv = preEntryView.findViewById(R.id.tv_pre_entry_subtitle);
@@ -2551,7 +2598,7 @@ public class FloatingOverlayService extends Service {
     private void showSensoryVeil(int mode) {
         if (windowManager == null || !PermissionHelper.canDrawOverlays(this) || mode <= 0) return;
         hideSensoryVeil();
-        sensoryVeilView = LayoutInflater.from(this).inflate(R.layout.layout_sensory_veil, null);
+        sensoryVeilView = appearanceInflater().inflate(R.layout.layout_sensory_veil, null);
         int bgRes = mode == 3 ? R.drawable.bg_sensory_vignette_amber
                 : (mode == 2 ? R.drawable.bg_sensory_vignette_dim : R.drawable.bg_sensory_vignette);
         sensoryVeilView.setBackgroundResource(bgRes);
@@ -2771,7 +2818,7 @@ public class FloatingOverlayService extends Service {
             return;
         }
 
-        overlayView = LayoutInflater.from(this).inflate(R.layout.layout_floating_overlay, null);
+        overlayView = appearanceInflater().inflate(R.layout.layout_floating_overlay, null);
         cuteBotView = overlayView.findViewById(R.id.cute_bot_overlay);
         igCountText = overlayView.findViewById(R.id.tv_overlay_ig);
         ytCountText = overlayView.findViewById(R.id.tv_overlay_yt);
@@ -2981,6 +3028,7 @@ public class FloatingOverlayService extends Service {
 
     @Override
     public void onDestroy() {
+        if (instance == this) instance = null;
         unregisterReceiver(screenReceiver);
         super.onDestroy();
         mainHandler.removeCallbacksAndMessages(null);

@@ -26,10 +26,10 @@
             android:id="@+id/tv_pre_entry_reason"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_hero_pill"
+            android:background="@drawable/bg_overlay_limit_chip"
             android:paddingHorizontal="14dp"
             android:paddingVertical="4dp"
-            android:textColor="#FDE68A"
+            android:textColor="@color/panel_warning"
             android:textSize="11.5sp"
             android:textStyle="bold"
             tools:text="Back 42s after closing Reels" />
@@ -47,7 +47,7 @@
             android:layout_marginTop="12dp"
             android:gravity="center"
             android:text="Quick check or autopilot?"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/panel_text"
             android:textSize="20sp"
             android:textStyle="bold" />
 
@@ -58,7 +58,7 @@
             android:layout_marginTop="6dp"
             android:gravity="center"
             android:text="Just checking you meant to open this feed."
-            android:textColor="#CBD5E1"
+            android:textColor="@color/panel_muted"
             android:textSize="13sp" />
 
         <TextView
@@ -71,7 +71,7 @@
             android:focusable="true"
             android:gravity="center"
             android:text="Close Reels ✨"
-            android:textColor="#FFFFFF"
+            android:textColor="@android:color/white"
             android:textSize="15.5sp"
             android:textStyle="bold" />
 
@@ -86,7 +86,7 @@
             android:paddingHorizontal="18dp"
             android:paddingVertical="8dp"
             android:text="Wait 30s before watching..."
-            android:textColor="#94A3B8"
+            android:textColor="@color/panel_muted"
             android:textSize="12.5sp"
             android:textStyle="bold" />
     </LinearLayout>
