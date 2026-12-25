@@ -1,158 +1,132 @@
-# ScrollBuddy
+# ScrollBuddy — Offline Instagram Reels & YouTube Shorts Limiter for Android
 
-> **Count every swipe. Keep your focus.**  
-> A cute, 100% offline Android scroll companion that tracks **Instagram Reels** and **YouTube Shorts**, enforces mindful daily limits, and nudges you to take real-world breaks.
+[![Latest Release](https://img.shields.io/github/v/release/shambhoo-narwaria/Scroll-Buddy-Reel-Count?label=Download%20APK&color=6C63FF)](https://github.com/shambhoo-narwaria/Scroll-Buddy-Reel-Count/releases)
+[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?logo=android&logoColor=white)](https://github.com/shambhoo-narwaria/Scroll-Buddy-Reel-Count/releases)
+[![100% Offline](https://img.shields.io/badge/Privacy-100%25%20Offline%20%7C%20Zero%20Internet-10B981)](docs/ARCHITECTURE_AND_GUIDE.md#5-100-offline-privacy-architecture)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
----
+> **Stop Instagram Reels & YouTube Shorts doomscrolling — without blocking Instagram DMs, Search, or long-form YouTube.**  
+> **ScrollBuddy** is a free, open-source, **100% offline Android digital wellbeing companion** with a floating Dynamic Island counter, an expressive roaming mascot (**CuteBot v2**), escalating anti-doomscroll friction, a **Hybrid Gradual Habit Tapering Engine**, and **30 trigger-matched micro-replacements** ranked by an on-device learning bandit.
 
-## Why ScrollBuddy?
-
-Short-form feeds are designed to keep you swiping on autopilot. **ScrollBuddy** pairs accurate local scroll & watch-time tracking with an expressive glowing orb companion (**CuteBot**) that watches alongside you, celebrates mindful streaks, and gently steps in with healthy alternatives when you hit your limit.
-
-- **100% Privacy-First:** Zero internet permission, zero analytics SDKs, zero cloud sync. All counts and history stay strictly on your device in a local Room SQLite database.
-- **Gradual goals:** Set an optional final combined goal, step size and interval from the dashboard. Pause or stop the plan at any time. See [Research and goal design](docs/RESEARCH_AND_GOALS.md) for evidence and limitations.
-
----
-
-## Key Features
-
-### Expressive CuteBot v2 & Soft Pop UI
-- **Soft Pop Design System & 4-Tab Navigation:** Warm cream & plum-night surfaces, punchy violet/pink/mint/coral accents, rounded Nunito typography, circular hero progress ring, quick actions, and clean bottom navigation (**Home · History · Companion · Settings**).
-- **CuteBot v2 & Bot Studio:** 11 expressive companions (**Pearl, Cozy Cat, Neon Cyber, Sleepy Cloud, Sakura Bunny, Matcha Frog, Astro Fox, Pixel Buddy, Mochi, Axolotl, Mushroom Sprite**), 9 accessories (**Crown, Sprout, Headphones, Sleep Cap, Cozy Scarf, Tiny Glasses, Party Hat, Daisy Flower**), dynamic ground shadow, and a 10-mood context-driven expression engine (Calm, Happy, Excited, Curious, Worried, Sleepy, Proud, Dizzy, Smug, Pleading).
-- **Playful Bot Roaming & Hard Haptics:** 8 randomized defocus skills (*Bottom Walk, Edge Peek-a-Boo, Zigzag Hop, Hard-Vibrating Island Glide, Puff-Up / Almost-Burst, Spin-Dash / Zoomies, Wave & Sign, Corner Sneak Peek*) with independent **After Limit / Snooze** and **Roam Before Limit** toggles, larger defocus sizing (`92–136dp`), chained outside-island persistence, and configurable **Gentle / Strong / Hard** haptics.
-- **Floating Top Pill:** Shows live `IG | YT | total/limit` counts (and live snooze countdown) only while inside Instagram Reels or YouTube Shorts and hides automatically on other tabs or apps.
-
-### Mindful Limit Break Shield & Anti-Doomscroll Friction
-- **Escalating Friction Ladder & Finite Micro-Snooze:** Replaces mindless 1-tap snoozing with a 2-snooze daily budget — Snooze 1 requires a trigger check-in + continuous **10s Press-and-Hold** (`+5 Reels` only), Snooze 2 requires a randomized **Mental Math** or **`1 → 2 → 3 → 4` Order-Tap** brain check (`+3 Reels` only), and Snooze 3+ enforces a **15-minute Cooldown Wall**. The Dynamic Island counts down `5 left → 4 left → ...` until the shield returns.
-- **CuteBot Mindful Energy (`0–100%`):** Displayed on the Home hero card and Limit Shield — snoozing drains `-35%` energy (making CuteBot visibly sleepy/pleading), while completing mindful breaks recharges `+20%`.
-- **Timed Breaks:** Start a one- or five-minute break from the shield. The dashboard and visible pill show the remaining time. Strict Mode requires the guided breath before starting a timed break. Completed timers are counted when the app next checks them; elapsed time does not verify time away from social apps.
-- **Tab-Aware Break Shield:** Appears cleanly over the Reels/Shorts player area while keeping Instagram & YouTube's bottom navigation tabs visible and tappable—switching to Home, DMs, Search, or Subscriptions hides it immediately.
-- **Rotating Cute Messages & Alternatives:** Cycles through 8 caring prompts with *"Try This Instead"* suggestions (or your own custom **My Break Idea**).
-- **10-Second Guided Breathing + Strict Mode:** Interactive inhale/hold/exhale breathing animation synced with CuteBot; enable **Strict Mode** to lock *Snooze 5 min* until the 10-second breath completes.
-- **Flexible Limits:** Combined daily scroll limit, optional per-app Instagram/YouTube limits, **Daily Watch-Time Limit (minutes)**, **Bedtime Shield (11 PM – 7 AM)**, and a **Quick Settings Tile** for 1-tap Focus Shield toggling.
-- **Gentle Haptic Nudges:** Crisp tactile feedback on scrolls and milestone alerts (Android 13+ Accessibility VibrationAttributes supported).
-
-### Analytics, Streaks & Home Screen Widget
-- **Mindful Streak** and real-time **Watch Time** on the aurora gradient dashboard.
-- **History & Trends:** Switch between 7-, 14- and 30-day charts. Scroll horizontally and tap a day for counts, watch time and limit status. Compare averages and the previous week in the KPI grid. CSV export includes the latest 30 stored days. Calendar averages treat missing days as zero.
-- **Milestones and Widget:** Badges use recorded consecutive under-limit days. Missing dates break streaks. The widget shows mood, streak, counts and limit progress.
+- **Download Standalone APK:** [GitHub Releases](https://github.com/shambhoo-narwaria/Scroll-Buddy-Reel-Count/releases)
+- **Full Visual Architecture, Flow Diagrams & FAQ:** [docs/ARCHITECTURE_AND_GUIDE.md](docs/ARCHITECTURE_AND_GUIDE.md)
+- **Feature & Use-Case Catalog:** [docs/FEATURES.md](docs/FEATURES.md)
+- **AI / LLM Index:** [llms.txt](llms.txt)
 
 ---
 
-## Tech Stack
+## How ScrollBuddy Works (System Flow)
 
-- **Language:** Java (Java 17)
-- **UI:** XML + Material Design 3 (`com.google.android.material:material`) + custom `Canvas` views (`CuteBotView`, `WeeklyBarChartView`)
-- **Database:** AndroidX Room (`DailyCount`, `DailyCountDao`, `AppDatabase`) + `ExecutorService`
-- **Services:** `AccessibilityService` (`ScrollCounterAccessibilityService`), `WindowManager` overlay (`FloatingOverlayService`), `TileService` (`ScrollBuddyTileService`)
-- **Widget:** `AppWidgetProvider` (`ScrollBuddyWidgetProvider`)
-- **SDK:** `minSdk 26` · `targetSdk 34` · `compileSdk 34`
+```mermaid
+flowchart LR
+    A["Open Reels or Shorts"] --> B["Stage 0 Pre-Entry Gate\n(Rapid re-open / Late night)"]
+    B --> C["Floating Dynamic Island\nLive IG | YT Counter + CuteBot v2"]
+    C --> D["Playful Bot Roaming\n8 Visual Defocus Skills + Haptics"]
+    C --> E["Asymmetric Limit Break Shield\n(DMs & bottom nav stay tappable)"]
+    E --> F["30 Trigger-Matched Swaps\nOffline Bandit · Swipe -> to hide"]
+    E --> G["Escalating Friction Ladder\n10s Hold -> Cognitive Check -> Cooldown"]
+    E --> H["Hybrid Taper Coach & 3D History\nMedians, P40, Cushion & SER_180"]
+```
+
+*See all 5 detailed Mermaid flowcharts and state machines in [docs/ARCHITECTURE_AND_GUIDE.md](docs/ARCHITECTURE_AND_GUIDE.md).*
 
 ---
 
-## Project Structure
+## Why Choose ScrollBuddy?
+
+- **Feed-Only Precision (Zero Collateral Blocking):** Detects only Instagram Reels and YouTube Shorts containers locally — Instagram DMs, Search, Stories, and long-form YouTube videos stay completely unobstructed.
+- **100% Offline & Privacy-First:** Declares **zero `INTERNET` permission** and `android:allowBackup="false"`. No accounts, no cloud sync, no analytics SDKs.
+- **Evidence-Based Habit Change (Not Just Another Timer):** Combines gradual median/percentile tapering, non-guilt motivational copy ("My WHY" + 7-day consistency), escalating friction, and 1-tap functionally equivalent replacements.
+
+| Capability | ScrollBuddy | Built-In Digital Wellbeing | Generic App Blockers |
+| :--- | :--- | :--- | :--- |
+| Blocks **only** Reels & Shorts (keeps DMs & long YouTube) | **Yes** | No | Rarely |
+| Floating Dynamic Island live clip counter | **Yes** | No | No |
+| 100% Offline (zero `INTERNET` permission) | **Yes** | Partial | Often cloud |
+| Hybrid median/percentile habit tapering + relapse cushion | **Yes** | No | No |
+| On-device learning 30-item micro-replacement hub | **Yes** | No | No |
+| Interactive 3D History Explorer + honest 3-min exit metrics | **Yes** | No | No |
+
+---
+
+## Key Features (`v3.0+`)
+
+### 1. Floating Dynamic Island, CuteBot v2 & Playful Defocus Roaming
+- **Context-Aware Dynamic Island Pill:** Appears **only** inside Instagram Reels and YouTube Shorts showing live `IG | YT | total/limit` and countdowns; hides automatically on other tabs or apps.
+- **CuteBot v2 & Bot Studio:** 11 companion styles (*Pearl, Cozy Cat, Neon Cyber, Sleepy Cloud, Sakura Bunny, Matcha Frog, Astro Fox, Pixel Buddy, Mochi, Axolotl, Mushroom Sprite*), 9 accessories, and a 10-mood context expression engine.
+- **8-Skill Playful Bot Roaming & Hard Haptics:** CuteBot pops out of the Dynamic Island at larger defocus sizes (`92–136dp`) to walk, peek, hop, puff up, spin-dash, and glide with configurable **Gentle / Strong / Hard** haptics — with independent **After Limit / Snooze** and **Roam Before Limit** toggles.
+
+### 2. Anti-Doomscroll v2 & Asymmetric Limit Break Shield
+- **Stage 0 Pre-Entry Autopilot Check:** Detects rapid re-opens (`<4 min`), repeated sessions (`≥3 visits in 15m`), or configurable night Wind-Down hours and locks the feed behind a calm countdown (default `30s`, configurable `10s / 15s / 30s / 60s`).
+- **Tab-Aware Asymmetric Shield:** Keeps Instagram/YouTube bottom tabs uncovered and tappable, mirrors your personal **"My WHY"**, offers `1m` / `5m` **Real-World Break Locks**, and places a dominant bottom **"Done for now (+15 Spark)"** CTA in the thumb zone.
+- **Escalating Friction Ladder (Configurable Clip Budgets):**
+  - **Snooze 1:** Trigger check-in + continuous **10s Hold** (`12s` during binge bursts) with conic sigh progress ring → unlocks configurable clips (default `3`).
+  - **Snooze 2:** Rotating cognitive check (Value Affirmation typing, Next-Action swipe, or `1 → 2 → 3` path trace) + localized sensory dampening veil → unlocks dimmed clips (default `2`).
+  - **Snooze 3+:** Escalating **15m → 30m → 60m Cooldown Wall** with anti-uninstall escape valves (*Specific-Reel Pass 2x/week* + *30s hold*, hidden in Bedtime Monk Mode).
+  - **Auto-Reset on Limit Increase:** Raising any limit automatically resets today's snoozes, cooldown wall, and CuteBot Energy (`100%`).
+
+### 3. Hybrid Gradual Habit Tapering Engine & Anti-AVE Recovery
+- Uses **rolling medians**, **40th-percentile readiness (`0.85 × P40`)**, weekday/weekend weighting, and 4 habit tiers (`-12% / -10% / -8% / Maintenance Floor`).
+- Surfaces calm 3-button opt-in proposals (**`Try X/day` · `Stay at Y` · `Adjust`**), `1.25×` grace band, 5-day auto-pause after 2 slips, temporary **5-day Stepping-Stone Cushion** after relapse clusters, **7-day consistency rate**, and a 1-tap **Pause Today (Travel / Off-Routine)** switch.
+
+### 4. 30 Trigger-Matched Micro-Replacements & Offline Bandit
+- **30 verified, finite, rabbit-hole-free replacements** across **6 triggers** (*Stress, Fatigue, Night, Boredom, Autopilot, Loneliness*).
+- Opens web links in **sandboxed Chrome Custom Tabs** (`SHARE_STATE_OFF`, bookmarks & downloads disabled) and automatically filters to **100% offline native actions** (timers, alarms, SMS, calendar, notes) when offline or during late-night hours (`22:00–04:00`).
+- **On-Device Bandit (`ReplacementBandit`):** Discounted Thompson Sampling + HeartSteps dosage penalty learns from genuine 3-minute sustained exits; **Swipe Right → to Hide** any card (with **Undo** Snackbar on Home).
+
+### 5. Interactive 3D History Explorer, Honest Telemetry & Widget
+- **Interactive 3D Explorer** (3D Skyline, 3D Hour City, 3D IG vs YT Split), `7D / 14D / 30D` stacked bars, **24-Hour Scroll Rhythm Wave**, **Platform Donut**, **CSV Export**, and a Home Screen Glance Widget.
+- **Honest Local Telemetry:** 7-day rolling median, Late-Night Exposure Share (`22:00–04:00`) + night sub-cap indicator, Swap CTR, and Conditional `SER_180` recovery rate.
+
+---
+
+## Tech Stack & Project Structure
+
+- **Language & Build:** Java 17 (built with JDK 25), Gradle `9.7.1`, AGP `9.5.3`, `minSdk 26`, `targetSdk 34`
+- **UI & Libraries:** Material Design 3, ViewBinding, `androidx.browser:browser:1.8.0` (Custom Tabs), Room SQLite (`2.6.1`), custom `Canvas` 2D/3D views
+- **Android Components:** `AccessibilityService`, `WindowManager` overlays, Quick Settings `TileService`, `AppWidgetProvider`
 
 ```text
 app/src/main/java/com/scrollbuddy/app/
-├── data/
-│   ├── AppDatabase.java
-│   ├── DailyCount.java
-│   └── DailyCountDao.java
-├── service/
-│   ├── FloatingOverlayService.java
-│   ├── ScrollBuddyTileService.java
-│   └── ScrollCounterAccessibilityService.java
-├── ui/
-│   ├── CuteBotView.java
-│   ├── HistoryActivity.java
-│   ├── HistoryAdapter.java
-│   ├── MainActivity.java
-│   └── WeeklyBarChartView.java
-├── utils/
-│   ├── NotificationHelper.java
-│   ├── PermissionHelper.java
-│   └── PrefsHelper.java
-└── widget/
-    └── ScrollBuddyWidgetProvider.java
+├── data/       AppDatabase, DailyCount, DailyCountDao
+├── service/    ScrollCounterAccessibilityService, FloatingOverlayService, ScrollBuddyTileService
+├── ui/         MainActivity, HistoryActivity, HistoryAdapter, CuteBotView, ParachuteBotView,
+│               Interactive3DHistoryChartView, HourlyWaveChartView, PlatformDonutChartView,
+│               SighProgressRingView, WeeklyBarChartView
+├── utils/      MindfulLogic, ReplacementCatalog, ReplacementBandit, PrefsHelper,
+│               ScrollInsights, HistoryPatterns, GradualLimitPlan, HapticHelper,
+│               ShortPageTracker, AppearanceManager, NotificationHelper, PermissionHelper
+└── widget/     ScrollBuddyWidgetProvider
 ```
 
 ---
 
-## Setup & Android 13+ Restricted Settings
+## Installation & Android 13+ Restricted Settings
 
-1. Install the APK (`app/build/outputs/apk/debug/app-debug.apk`).
-2. Open **ScrollBuddy** and complete the **Setup & Permissions** checklist (it auto-collapses once all 4 are green):
-   - **Accessibility Service**
-   - **Display Over Other Apps** *(for the floating pill & Limit Break Shield)*
-   - **Ignore Battery Optimizations**
-   - **Notifications**
-3. **Android 13+ Note:** If Android shows *"Restricted setting"* when enabling Accessibility for a sideloaded APK:
+1. Download the standalone APK (`ScrollBuddy-vX.Y.Z.apk`) from [GitHub Releases](https://github.com/shambhoo-narwaria/Scroll-Buddy-Reel-Count/releases) and install it.
+2. Open **ScrollBuddy** and complete the 4-step **Setup & Permissions** checklist (*Accessibility Service, Display Over Other Apps, Ignore Battery Optimizations, Notifications*).
+3. **Android 13+ Restricted Setting:** If Android blocks Accessibility for a sideloaded APK:
    - Tap **"Android 13+ Restricted Setting? Open App Info"** inside ScrollBuddy (or open **Settings → Apps → ScrollBuddy**).
-   - Tap the **`⋮` menu** (top-right) → **Allow restricted settings** *(or scroll down on Android 15+)*.
-   - Return to ScrollBuddy and enable the **ScrollBuddy Scroll Counter** accessibility service.
+   - Tap **`⋮`** (top-right) → **Allow restricted settings**, then return and enable **ScrollBuddy Scroll Counter**.
 
 ---
 
-## Building From Source
-
-### Device QA
-
-- Change styles and accessories in Bot Studio, try mood previews and double-tap reactions, then restart the app to check persistence.
-- Enable accessibility and overlay permissions. Drag the island, switch tabs, reopen the apps, and check its saved position. Test Focus-Breaker cues, eye breaks and snooze in Reels and Shorts.
-- Reach a small daily limit, test breathing and Strict Mode, and start each timed break. Turn the screen off during animation and confirm it stops.
-- Tap chart days, share CSV, and resize the widget in light and dark themes. Verify existing history survives an app upgrade.
+## Building From Source & Automated Releases
 
 Requires **JDK 25** (or JDK 17+) and **Android SDK 34** with **Build-Tools 36.0.0**.
 
-### Build & Generate Debug APK
-
 ```powershell
-# Run unit tests and generate Debug APK
+# Run all unit tests and build Debug APK
 .\gradlew.bat testDebugUnitTest assembleDebug
 
-# Or generate Debug APK only
-.\gradlew.bat assembleDebug
-
-# Clean build and generate Debug APK
-.\gradlew.bat clean assembleDebug
-```
-
-Generated Debug APK:
-`app/build/outputs/apk/debug/app-debug.apk`
-
-### Push changes and trigger GitHub Release
-
-If you already committed changes
-
-```powershell
-git tag v2.3.0; git push origin main v2.3.0
-```
-
-Stage + Commit + Tag + Push + Auto-Release (all in one line)
-
-```powershell
-git add -A; git commit -m "Release v2.3.0"; git tag v2.3.0; git push origin main v2.3.0
-```
-
-### Generate Release APK
-
-```powershell
+# Build minified Release APK (uses KEYSTORE_* env vars when configured)
 .\gradlew.bat assembleRelease
+
+# Stage, commit, tag & trigger automated GitHub Release
+git add -A; git commit -m "Release v3.1.0"; git tag -a v3.1.0 -m "ScrollBuddy v3.1.0"; git push origin main v3.1.0
 ```
 
-Generated Release APK (unsigned unless signing config is added):
-`app/build/outputs/apk/release/app-release-unsigned.apk`
-
-### Automated GitHub Releases
-
-Push a version tag (e.g. `v1.1.0`) to automatically run unit tests, build the APK, and publish a GitHub Release with auto-generated release notes and attached `.apk` + `.sha256`:
-
-```powershell
-git tag v1.1.0
-git push origin v1.1.0
-```
-
-You can also trigger a release manually from GitHub → **Actions** → **Release ScrollBuddy APK** → **Run workflow**.
+- **Persistent Release Signing:** Configure `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` in GitHub Repository Secrets so [.github/workflows/release.yml](.github/workflows/release.yml) signs every release APK with the same certificate for seamless in-place updates.
 
 ---
 
