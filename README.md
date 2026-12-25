@@ -16,6 +16,17 @@
 
 ---
 
+## App Screenshots
+
+<p align="center">
+  <img src="docs/assets/screen-home-hero.jpeg" width="180" alt="ScrollBuddy Home Dashboard" />
+  <img src="docs/assets/screen-replacements.jpeg" width="180" alt="Do This Instead 30-Item Replacement Hub" />
+  <img src="docs/assets/screen-history-3d.jpeg" width="180" alt="Interactive 3D History Explorer" />
+  <img src="docs/assets/screen-companion.jpeg" width="180" alt="CuteBot v2 Companion Studio" />
+</p>
+
+---
+
 ## How ScrollBuddy Works (System Flow)
 
 ```mermaid
